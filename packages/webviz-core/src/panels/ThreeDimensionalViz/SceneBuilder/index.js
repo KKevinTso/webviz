@@ -480,20 +480,21 @@ export default class SceneBuilder implements MarkerProvider {
       return deepParse(marker.pose());
     }
 
-    // frame_id !== this.rootTransformID.
-    // We continue to render these, though they may be inaccurate
+    const namespace = marker.ns();
+    const pose = this.transforms.apply(emptyPose(), deepParse(marker.pose()), frame_id, this.rootTransformID);
+    if (pose) {
+      // A frame that transforms into the selected display frame is valid.
+      return pose;
+    }
+
+    // The frame could not be transformed into the display frame.
     this._reportBadFrameId(topic);
     const badFrameError = this._addError(this.errors.topicsWithBadFrameIds, topic);
-    const namespace = marker.ns();
     badFrameError.namespaces.add(namespace);
     badFrameError.frameIds.add(frame_id);
-
-    const pose = this.transforms.apply(emptyPose(), deepParse(marker.pose()), frame_id, this.rootTransformID);
-    if (!pose) {
-      const topicMissingError = this._addError(this.errors.topicsMissingTransforms, topic);
-      topicMissingError.namespaces.add(namespace);
-      topicMissingError.frameIds.add(frame_id);
-    }
+    const topicMissingError = this._addError(this.errors.topicsMissingTransforms, topic);
+    topicMissingError.namespaces.add(namespace);
+    topicMissingError.frameIds.add(frame_id);
     return pose;
   };
 
@@ -656,15 +657,14 @@ export default class SceneBuilder implements MarkerProvider {
       return;
     }
 
-    if (frame_id !== this.rootTransformID) {
-      this._reportBadFrameId(topic);
-      const error = this._addError(this.errors.topicsWithBadFrameIds, topic);
-      error.frameIds.add(frame_id);
-    }
-
     let pose = emptyPose();
     pose = this.transforms.apply(pose, pose, frame_id, this.rootTransformID);
     if (!pose) {
+      if (frame_id !== this.rootTransformID) {
+        this._reportBadFrameId(topic);
+        const badFrameError = this._addError(this.errors.topicsWithBadFrameIds, topic);
+        badFrameError.frameIds.add(frame_id);
+      }
       const error = this._addError(this.errors.topicsMissingTransforms, topic);
       error.frameIds.add(frame_id);
       return;

@@ -151,10 +151,13 @@ const BaseRenderer = (props: Props, ref) => {
     null;
   const resolvedFollowMode = resolveFollowMode({ followMode, followTf, followOrientation });
   const followLegacy = followModeToLegacy(resolvedFollowMode);
-  const followFrame =
-    resolvedFollowMode === "off"
-      ? null
-      : selectedDisplayFrame || (followTf && displayFrameOptions.includes(followTf) ? followTf : null);
+  const selectedFollowFrame =
+    (followTf && displayFrameOptions.includes(followTf) && followTf) ||
+    (displayFrameOptions.includes("base_link") && "base_link") ||
+    selectedDisplayFrame ||
+    displayFrameOptions[0] ||
+    null;
+  const followFrame = resolvedFollowMode === "off" ? null : selectedFollowFrame;
   const { transformedCameraState, targetPose } = useTransformedCameraState({
     configCameraState,
     followTf: followFrame,
@@ -164,7 +167,7 @@ const BaseRenderer = (props: Props, ref) => {
   });
   const rootTf = resolveSceneRoot(
     transforms,
-    followFrame || selectedDisplayFrame,
+    selectedDisplayFrame || followFrame,
     getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
   );
   const customLayerScene = useMemo(() => {
@@ -332,7 +335,7 @@ const BaseRenderer = (props: Props, ref) => {
             value={selectedDisplayFrame || ""}
             onChange={(event) => {
               const nextFrame = event.target.value || null;
-              saveConfig({ displayFrame: nextFrame, followTf: nextFrame || followTf });
+              saveConfig({ displayFrame: nextFrame });
             }}>
             <option value="">(auto)</option>
             {displayFrameOptions.map((frameId) => (
@@ -351,7 +354,7 @@ const BaseRenderer = (props: Props, ref) => {
             value={resolvedFollowMode}
             onChange={(event) => {
               const nextMode = ((event.target.value: any): FollowMode);
-              const nextFollowTf = nextMode === "off" ? false : selectedDisplayFrame || followTf || displayFrameOptions[0];
+              const nextFollowTf = nextMode === "off" ? false : selectedFollowFrame;
               onFollowChange(nextFollowTf, nextMode === "pose" || nextMode === "heading");
               saveConfig({ followMode: nextMode });
             }}>
@@ -361,7 +364,27 @@ const BaseRenderer = (props: Props, ref) => {
             <option value="pose">Pose</option>
           </select>
         </label>
+        <label>
+          Follow frame{" "}
+          <select
+            data-test="3d-follow-frame"
+            value={selectedFollowFrame || ""}
+            onChange={(event) => {
+              const nextFrame = event.target.value || null;
+              saveConfig({ followTf: nextFrame || false });
+              if (resolvedFollowMode !== "off" && nextFrame) {
+                onFollowChange(nextFrame, resolvedFollowMode === "pose" || resolvedFollowMode === "heading");
+              }
+            }}>
+            {displayFrameOptions.map((frameId) => (
+              <option key={frameId} value={frameId}>
+                {frameId}
+              </option>
+            ))}
+          </select>
+        </label>
         <span data-test="3d-follow-mode-value">{resolvedFollowMode}</span>
+        <span data-test="3d-follow-frame-value">{selectedFollowFrame || "(none)"}</span>
       </div>
       <CustomLayers
         layers={layers}

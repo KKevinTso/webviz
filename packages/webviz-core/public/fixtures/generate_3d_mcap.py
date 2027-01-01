@@ -619,7 +619,7 @@ def write_mcap(path, urdf_xml):
         for i in range(21):
             offset_ns = i * 100_000_000
             log_time = START_NS + offset_ns
-            x = 0.15 * i
+            x = 0.45 * i
             yaw = 0.08 * i
             writer.add_message(
                 channel_id=channels["tf"],
