@@ -62,6 +62,22 @@ ROS1_MESSAGES = [
     (7.0, 2, "/planner", "planner idle", "planner.cpp", "tick", 11),
 ]
 
+FOLLOW_MESSAGES = ROS1_MESSAGES + [
+    (8.0, 2, "/controller", "controller heartbeat 1", "controller.cpp", "spin", 12),
+    (9.0, 1, "/planner", "planner debug 2", "planner.cpp", "tick", 13),
+    (10.0, 2, "/planner", "planner heartbeat 2", "planner.cpp", "tick", 14),
+    (11.0, 4, "/controller", "controller slow cycle", "controller.cpp", "spin", 15),
+    (12.0, 2, "/controller", "controller heartbeat 3", "controller.cpp", "spin", 16),
+    (13.0, 2, "/planner", "planner heartbeat 4", "planner.cpp", "tick", 17),
+    (14.0, 8, "/controller", "controller recovered again", "controller.cpp", "spin", 18),
+    (15.0, 2, "/planner", "planner heartbeat 5", "planner.cpp", "tick", 19),
+    (16.0, 2, "/controller", "controller heartbeat 6", "controller.cpp", "spin", 20),
+    (17.0, 4, "/planner", "planner queue growing", "planner.cpp", "plan", 21),
+    (18.0, 2, "/planner", "planner heartbeat 7", "planner.cpp", "tick", 22),
+    (19.0, 2, "/controller", "controller heartbeat 8", "controller.cpp", "spin", 23),
+    (20.0, 2, "/planner", "planner idle again", "planner.cpp", "tick", 24),
+]
+
 
 def write_string(value):
     encoded = value.encode("utf-8")
@@ -184,7 +200,32 @@ def main():
             )
         writer.finish()
     print(f"wrote {OUT}")
+    write_follow()
     write_ros2(OUT)
+
+
+def write_follow():
+    path = os.path.join(HERE, "example-log-follow.mcap")
+    with open(path, "wb") as out:
+        writer = Writer(out)
+        writer.start(profile="ros1", library="webviz-log-slice-follow")
+        ros1_schema = writer.register_schema(
+            name="rosgraph_msgs/Log", encoding="ros1msg", data=ROS1_LOG_DEF.encode("utf-8")
+        )
+        ros1_channel = writer.register_channel(
+            topic="/rosout", message_encoding="ros1", schema_id=ros1_schema
+        )
+        for index, (offset, level, name, msg, file, function, line) in enumerate(FOLLOW_MESSAGES):
+            stamp_ns = START_NS + int(offset * 1_000_000_000)
+            writer.add_message(
+                channel_id=ros1_channel,
+                log_time=stamp_ns,
+                data=encode_ros1_log(index, stamp_ns, level, name, msg, file, function, line),
+                publish_time=stamp_ns,
+                sequence=index,
+            )
+        writer.finish()
+    print(f"wrote {path}")
 
 
 if __name__ == "__main__":

@@ -122,9 +122,10 @@ const SRow = styled.div`
   cursor: pointer;
   white-space: pre-wrap;
   word-break: break-word;
+  border-left: ${(props: { marked: boolean }) => (props.marked ? "3px solid #4fc3f7" : "3px solid transparent")};
   background: ${(props: { marked: boolean, hovered: boolean, level: string }) => {
     if (props.marked) {
-      return "#243656";
+      return "#1d4e89";
     }
     if (props.hovered) {
       return "#2a2a2a";
@@ -576,6 +577,7 @@ function LogPanel({ config: rawConfig, saveConfig }: Props) {
                     data-receive-time={`${entry.receiveTime.sec}.${String(entry.receiveTime.nsec).padStart(9, "0")}`}
                     data-level={entry.level}
                     data-name={entry.name}
+                    data-marked={index === hoverIndex ? "true" : "false"}
                     marked={index === hoverIndex}
                     hovered={false}
                     level={entry.level}
