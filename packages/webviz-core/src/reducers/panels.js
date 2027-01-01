@@ -63,6 +63,7 @@ import {
   stringifyParams,
   updateDocumentTitle,
 } from "webviz-core/src/util/layout";
+import { normalizeImportedLayout } from "webviz-core/src/util/layout/layoutJson";
 import Storage from "webviz-core/src/util/Storage";
 
 const storage = new Storage();
@@ -399,19 +400,23 @@ export const createTabPanelWithMultipleTabs = (
 function importPanelLayout(state: PanelsState, payload: ImportPanelLayoutPayload): PanelsState {
   let migratedPayload = {};
   try {
-    migratedPayload = getGlobalHooks().migratePanels(payload);
+    migratedPayload = getGlobalHooks().migratePanels(normalizeImportedLayout(payload));
   } catch (err) {
     return state;
   }
 
+  const { configById: _importedConfigById, variables: _importedVariables, ...migratedWithoutAliases } = migratedPayload;
   const newPanelsState = {
-    ...migratedPayload,
+    ...migratedWithoutAliases,
     layout: migratedPayload.layout || {},
     savedProps: migratedPayload.savedProps || {},
     globalVariables: migratedPayload.globalVariables || {},
     userNodes: migratedPayload.userNodes || {},
     linkedGlobalVariables: migratedPayload.linkedGlobalVariables || [],
-    playbackConfig: migratedPayload.playbackConfig || defaultPlaybackConfig,
+    playbackConfig: {
+      ...defaultPlaybackConfig,
+      ...(migratedPayload.playbackConfig || {}),
+    },
   };
 
   return newPanelsState;

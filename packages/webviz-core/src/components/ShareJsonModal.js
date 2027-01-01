@@ -100,9 +100,33 @@ export default class ShareJsonModal extends Component<Props, State> {
     });
   };
 
+  fileInput: ?HTMLInputElement;
+
   onDownload = () => {
     const { value } = this.state;
     downloadTextFile(value, "layout.json");
+  };
+
+  onImportFile = () => {
+    if (this.fileInput) {
+      this.fileInput.value = "";
+      this.fileInput.click();
+    }
+  };
+
+  onFileSelected = (event: SyntheticInputEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files && event.currentTarget.files[0];
+    if (!file) {
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      this.setState({ value: String(reader.result || ""), error: false });
+    };
+    reader.onerror = () => {
+      this.setState({ error: true });
+    };
+    reader.readAsText(file);
   };
 
   renderError() {
@@ -133,17 +157,33 @@ export default class ShareJsonModal extends Component<Props, State> {
             value={value}
             onChange={(e) => this.setState({ value: e.target.value })}
             data-nativeundoredo="true"
+            data-test="layout-json-textarea"
             ref={selectText}
           />
           {this.renderError()}
           <div className={styles.buttonBar}>
-            <Button primary onClick={this.onChange} className="test-apply">
+            <Button primary onClick={this.onChange} className="test-apply" dataTest="layout-json-apply">
               Apply
             </Button>
-            <Button onClick={this.onDownload}>Download</Button>
+            <Button onClick={this.onDownload} dataTest="layout-json-download">
+              Download
+            </Button>
+            <Button onClick={this.onImportFile} dataTest="layout-json-import-file">
+              Import file
+            </Button>
             <Button onClick={this.onCopy}>{copied ? "Copied!" : "Copy"}</Button>
             <Button onClick={() => this.setState({ value: "{}" })}>Clear</Button>
           </div>
+          <input
+            type="file"
+            accept="application/json,.json"
+            style={{ display: "none" }}
+            ref={(el) => {
+              this.fileInput = el;
+            }}
+            onChange={this.onFileSelected}
+            data-test="layout-json-file-input"
+          />
         </Flex>
       </Modal>
     );
