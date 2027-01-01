@@ -82,7 +82,7 @@ describe("panel catalog", () => {
       "Diagnostics – Detail",
       "Global Variables",
       "Global Variable Dropdown",
-      "Node Playground",
+      "User Scripts",
       "Notes",
       "Webviz Internals",
     ]);

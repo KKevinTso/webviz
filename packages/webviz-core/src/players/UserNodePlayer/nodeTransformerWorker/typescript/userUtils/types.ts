@@ -23,6 +23,15 @@ export type Time = {
   nsec: number;
 };
 
+// Public user-script helpers. Prefer `Input<"/topic">` from "ros" when the
+// generated datatype is available. These aliases keep `./types.ts` usable.
+export type Input<T extends string = string> = {
+  topic: T;
+  receiveTime: Time;
+  message: any;
+};
+export type Message<T extends string = string> = any;
+
 export type Translation = {
   x: number;
   y: number;

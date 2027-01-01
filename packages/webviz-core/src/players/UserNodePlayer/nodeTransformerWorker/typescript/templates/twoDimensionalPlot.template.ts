@@ -1,13 +1,13 @@
-import { Input, Messages } from "ros";
+import { Input } from "./types";
 import { TwoDimensionalPlot, TwoDimensionalPlotLine } from "./types";
 
 type GlobalVariables = { id: number };
 
 export const inputs = [];
-export const output = "/webviz_node/";
+export const output = "/user_script/";
 
 // Populate 'Input' with a parameter to properly type your inputs, e.g. 'Input<"/your_input_topic">'
-const publisher = (message: Input<>, globalVars: GlobalVariables): TwoDimensionalPlot => {
+export default function script(message: Input<"/input/topic">, globalVars: GlobalVariables): TwoDimensionalPlot {
   const lines: TwoDimensionalPlotLine[] = [];
   const points: TwoDimensionalPlotLine[] = [];
   const polygons: TwoDimensionalPlotLine[] = [];
@@ -17,6 +17,4 @@ const publisher = (message: Input<>, globalVars: GlobalVariables): TwoDimensiona
     points,
     polygons,
   };
-};
-
-export default publisher;
+}

@@ -48,6 +48,12 @@ exports[`typegen generateRosLib basic snapshot 1`] = `
     receiveTime: Time;
     message: TopicsToMessageDefinition[T];
 }
+
+    /**
+     * Message payload for a topic. Equivalent to looking up the topic in
+     * TopicsToMessageDefinition.
+     */
+    export type Message<T extends keyof TopicsToMessageDefinition> = TopicsToMessageDefinition[T];
   "
 `;
 
@@ -300,6 +306,12 @@ exports[`typegen generateRosLib more complex snapshot 1`] = `
     receiveTime: Time;
     message: TopicsToMessageDefinition[T];
 }
+
+    /**
+     * Message payload for a topic. Equivalent to looking up the topic in
+     * TopicsToMessageDefinition.
+     */
+    export type Message<T extends keyof TopicsToMessageDefinition> = TopicsToMessageDefinition[T];
   "
 `;
 
@@ -340,5 +352,11 @@ exports[`typegen generateRosLib works with zero topics or datatypes 1`] = `
     receiveTime: Time;
     message: TopicsToMessageDefinition[T];
 }
+
+    /**
+     * Message payload for a topic. Equivalent to looking up the topic in
+     * TopicsToMessageDefinition.
+     */
+    export type Message<T extends keyof TopicsToMessageDefinition> = TopicsToMessageDefinition[T];
   "
 `;

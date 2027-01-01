@@ -75,7 +75,7 @@ export function panelsByCategory() {
     { title: `Diagnostics ${ndash} Detail`, component: DiagnosticStatusPanel },
     { title: "Global Variables", component: GlobalVariables },
     { title: "Global Variable Dropdown", component: GlobalVariableDropdown },
-    { title: "Node Playground", component: NodePlayground },
+    { title: "User Scripts", component: NodePlayground },
     { title: "Notes", component: Note },
     { title: "Webviz Internals", component: Internals },
   ];

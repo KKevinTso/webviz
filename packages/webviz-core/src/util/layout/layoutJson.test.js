@@ -27,7 +27,7 @@ const samplePanels = {
   userNodes: {},
   linkedGlobalVariables: [],
   playbackConfig: { speed: 1, messageOrder: "receiveTime", timeDisplayMethod: "ROS" },
-  version: 19,
+  version: 20,
 };
 
 describe("layoutJson", () => {
@@ -38,7 +38,7 @@ describe("layoutJson", () => {
     expect(exported.configById).toEqual(samplePanels.savedProps);
     expect(exported.globalVariables).toEqual({ robot_id: 7 });
     expect(exported.playbackConfig).toEqual(samplePanels.playbackConfig);
-    expect(exported.version).toEqual(19);
+    expect(exported.version).toEqual(20);
   });
 
   it("imports mosaic JSON that stores panel configs in configById", () => {

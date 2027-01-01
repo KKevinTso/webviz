@@ -51,6 +51,9 @@ const migrationsByVersion = {
   "017": [],
   "018": [],
   "019": [],
+  "020": [
+    require("webviz-core/migrations/activeMigrations/2027.01.02.00:00:00.keepLegacyWebvizNodeScriptOutputs").default,
+  ],
 };
 
 export default function migratePanels(originalPanelsState: any): any {

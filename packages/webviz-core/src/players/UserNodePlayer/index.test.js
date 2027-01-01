@@ -264,7 +264,12 @@ describe("UserNodePlayer", () => {
       const { topics: firstTopics, datatypes: firstDatatypes } = await done1;
       expect(firstTopics).toEqual([
         { name: "/np_input", datatype: "/np_input_datatype" },
-        { name: "/webviz_node/1", datatype: `${DEFAULT_WEBVIZ_NODE_PREFIX}1`, inputTopics: ["/np_input"] },
+        {
+          name: "/webviz_node/1",
+          datatype: `${DEFAULT_WEBVIZ_NODE_PREFIX}1`,
+          inputTopics: ["/np_input"],
+          preloadable: true,
+        },
       ]);
       expect(firstDatatypes).toEqual({
         foo: { fields: [] },
@@ -614,6 +619,7 @@ describe("UserNodePlayer", () => {
           name: `${DEFAULT_WEBVIZ_NODE_PREFIX}1`,
           datatype: `${DEFAULT_WEBVIZ_NODE_PREFIX}1`,
           inputTopics: ["/np_input"],
+          preloadable: true,
         },
       ]);
       expect(mockSetNodeDiagnostics).toHaveBeenCalledWith({
@@ -890,7 +896,7 @@ describe("UserNodePlayer", () => {
     it("properly sets diagnostics when there is an error", async () => {
       const code = `
         export const inputs = ["/np_input"];
-        export const output = "/bad_prefix";
+        export const output = "bad_prefix";
         export default (messages: any): any => {};
       `;
       const fakePlayer = new FakePlayer();
@@ -1080,6 +1086,7 @@ describe("UserNodePlayer", () => {
             name: `${DEFAULT_WEBVIZ_NODE_PREFIX}state`,
             datatype: `${DEFAULT_WEBVIZ_NODE_PREFIX}state`,
             inputTopics: ["/np_input"],
+            preloadable: true,
           },
         ]);
       });
@@ -1117,7 +1124,12 @@ describe("UserNodePlayer", () => {
         const { topics } = await done;
         expect(topics).toEqual([
           { name: "/np_input", datatype: "std_msgs/Header" },
-          { name: `${DEFAULT_WEBVIZ_NODE_PREFIX}state`, datatype: "std_msgs/Header", inputTopics: ["/np_input"] },
+          {
+            name: `${DEFAULT_WEBVIZ_NODE_PREFIX}state`,
+            datatype: "std_msgs/Header",
+            inputTopics: ["/np_input"],
+            preloadable: true,
+          },
         ]);
       });
 
@@ -1169,7 +1181,7 @@ describe("UserNodePlayer", () => {
         expect(mockSetNodeDiagnostics.mock.calls).toEqual([[{ nodeId: { diagnostics: [] } }]]);
         expect(topics).toEqual([
           { name: "/np_input", datatype: "std_msgs/Header" },
-          { name: firstName, datatype: firstName, inputTopics: ["/np_input"] },
+          { name: firstName, datatype: firstName, inputTopics: ["/np_input"], preloadable: true },
         ]);
         expect(datatypes?.[firstName]).toEqual({
           fields: [{ name: "ref", type: "sensor_msgs/TimeReference", isComplex: true, isArray: false }],
@@ -1636,6 +1648,111 @@ describe("UserNodePlayer", () => {
       expect(callCount("registerNode")).toBe(5);
       expect(callCount("addMessages")).toBe(5);
       expect(callCount("processMessages")).toBe(5);
+    });
+  });
+
+  describe("user scripts", () => {
+    it("runs a public-form script only when the output topic is subscribed", async () => {
+      const fakePlayer = new FakePlayer();
+      const userNodePlayer = new UserNodePlayer(fakePlayer, defaultUserNodeActions);
+      const sourceCode = `
+        export const inputs = ["/np_input"];
+        export const output = "/user_script/plus_one";
+        export default function script(message: { message: { x: number } }): { x: number } {
+          return { x: message.message.x + 1 };
+        }
+      `;
+      await userNodePlayer.setUserNodes({
+        [nodeId]: { name: `${DEFAULT_WEBVIZ_NODE_PREFIX}plus`, sourceCode },
+      });
+
+      const numericMessages = wrapMessages([
+        { topic: "/np_input", receiveTime: { sec: 0, nsec: 1 }, message: { x: 8 } },
+      ]);
+      const [doneUnsubscribed] = setListenerHelper(userNodePlayer);
+      fakePlayer.emit({
+        ...basicPlayerState,
+        bobjects: numericMessages,
+        currentTime: numericMessages[0].receiveTime,
+        topics: [{ name: "/np_input", datatype: "np_input" }],
+        datatypes: { np_input: { fields: [{ name: "x", type: "float64" }] } },
+      });
+      const unsubscribed = await doneUnsubscribed;
+      expect(unsubscribed.messages.map(({ topic }) => topic)).not.toContain("/user_script/plus_one");
+
+      userNodePlayer.setSubscriptions([{ topic: "/user_script/plus_one", format: "parsedMessages" }]);
+      const [doneSubscribed] = setListenerHelper(userNodePlayer);
+      fakePlayer.emit({
+        ...basicPlayerState,
+        lastSeekTime: 1,
+        bobjects: numericMessages,
+        currentTime: numericMessages[0].receiveTime,
+        topics: [{ name: "/np_input", datatype: "np_input" }],
+        datatypes: { np_input: { fields: [{ name: "x", type: "float64" }] } },
+      });
+      const subscribed = await doneSubscribed;
+      expect(subscribed.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            topic: "/user_script/plus_one",
+            message: { x: 9 },
+          }),
+        ])
+      );
+    });
+
+    it("writes range-transformed messages into preloaded blocks", async () => {
+      const fakePlayer = new FakePlayer();
+      const userNodePlayer = new UserNodePlayer(fakePlayer, defaultUserNodeActions);
+      const sourceCode = `
+        export const inputs = ["/np_input"];
+        export const output = "/user_script/plus_one";
+        export default function script(message: { message: { x: number } }): { x: number } {
+          return { x: message.message.x + 1 };
+        }
+      `;
+      await userNodePlayer.setUserNodes({
+        [nodeId]: { name: `${DEFAULT_WEBVIZ_NODE_PREFIX}plus`, sourceCode },
+      });
+      userNodePlayer.setSubscriptions([{ topic: "/user_script/plus_one", format: "bobjects" }]);
+
+      const numericMessages = wrapMessages([
+        { topic: "/np_input", receiveTime: { sec: 0, nsec: 1 }, message: { x: 1 } },
+        { topic: "/np_input", receiveTime: { sec: 0, nsec: 2 }, message: { x: 2 } },
+      ]);
+
+      const resultSignal = signal();
+      userNodePlayer.setListener(async (playerState) => {
+        resultSignal.resolve(playerState);
+      });
+      await fakePlayer.listener({
+        playerId: fakePlayer.playerId,
+        isPresent: true,
+        showSpinner: false,
+        showInitializing: false,
+        capabilities: [],
+        progress: {
+          messageCache: {
+            startTime: { sec: 0, nsec: 0 },
+            blocks: [
+              {
+                sizeInBytes: 1,
+                messagesByTopic: { "/np_input": numericMessages },
+              },
+            ],
+          },
+        },
+        activeData: {
+          ...basicPlayerState,
+          bobjects: [numericMessages[1]],
+          currentTime: numericMessages[1].receiveTime,
+          topics: [{ name: "/np_input", datatype: "np_input" }],
+          datatypes: { np_input: { fields: [{ name: "x", type: "float64" }] } },
+        },
+      });
+      const playerState = await resultSignal;
+      const outputBlock = playerState.progress.messageCache.blocks[0].messagesByTopic["/user_script/plus_one"];
+      expect(outputBlock.map((message) => deepParse(message.message))).toEqual([{ x: 2 }, { x: 3 }]);
     });
   });
 });

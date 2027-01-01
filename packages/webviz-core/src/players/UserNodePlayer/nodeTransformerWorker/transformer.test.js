@@ -11,6 +11,7 @@ import {
   getOutputTopic,
   validateOutputTopic,
   validateInputTopics,
+  validateNoThirdPartyImports,
   compile,
   extractDatatypes,
   extractGlobalVariables,
@@ -139,12 +140,19 @@ describe("pipeline", () => {
     );
   });
   describe("validateOutputTopic", () => {
-    it.each(["/bad_prefix"])("errs on bad topic prefixes", (outputTopic) => {
+    it.each(["bad_prefix", "/"])("errs on bad topic prefixes", (outputTopic) => {
       const { diagnostics } = validateOutputTopic({ ...baseNodeData, outputTopic });
       expect(diagnostics.length).toEqual(1);
       expect(diagnostics[0].severity).toEqual(DiagnosticSeverity.Error);
       expect(diagnostics[0].code).toEqual(ErrorCodes.OutputTopicChecker.BAD_PREFIX);
     });
+    it.each(["/webviz_node/legacy", "/user_script/plus_one", "/custom/output"])(
+      "allows historical and new output topics",
+      (outputTopic) => {
+        const { diagnostics } = validateOutputTopic({ ...baseNodeData, outputTopic });
+        expect(diagnostics).toEqual([]);
+      }
+    );
   });
 
   describe("checkForMultiSourceSupport", () => {
@@ -205,6 +213,32 @@ describe("pipeline", () => {
       expect(diagnostics.length).toEqual(1);
       expect(diagnostics[0].severity).toEqual(DiagnosticSeverity.Error);
       expect(diagnostics[0].code).toEqual(ErrorCodes.InputTopicsChecker.CIRCULAR_IMPORT);
+    });
+  });
+
+  describe("user script form", () => {
+    it("compiles a public-form script that imports ./types.ts", () => {
+      const { diagnostics } = compile({
+        ...baseNodeData,
+        sourceCode: `
+          import { Input, Message } from "./types.ts";
+          export const inputs = ["/some_topic"];
+          export const output = "/user_script/plus_one";
+          export default function script(event: Input<"/some_topic">): { x: number } {
+            return { x: 1 };
+          }
+        `,
+      });
+      expect(diagnostics.filter(({ severity }) => severity === DiagnosticSeverity.Error)).toEqual([]);
+    });
+
+    it("rejects third-party package imports", () => {
+      const { diagnostics } = validateNoThirdPartyImports({
+        ...baseNodeData,
+        sourceCode: 'import lodash from "lodash";',
+      });
+      expect(diagnostics.length).toEqual(1);
+      expect(diagnostics[0].severity).toEqual(DiagnosticSeverity.Error);
     });
   });
 

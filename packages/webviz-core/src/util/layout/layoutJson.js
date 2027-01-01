@@ -13,6 +13,8 @@ import { downloadTextFile } from "webviz-core/src/util";
 // mosaic-style layout files use `configById` for panel configs and may use
 // `variables` for layout variables. WebViz continues to persist `savedProps`
 // and `globalVariables` internally.
+// Historical Node Playground scripts stay in `userNodes`. Their `/webviz_node/`
+// outputs remain valid after the user-script layout migration.
 export type LayoutJson = {|
   layout: any,
   savedProps: { [panelId: string]: any },
