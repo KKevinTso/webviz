@@ -203,6 +203,12 @@
     /* THIS COMMENT IS A HOOK FOR INITIAL STATE - please do not change */
     // catch and display script errors from bundle.js
     window.webviz_handleTopLevelError = (event) => {
+      // Chrome reports this during layout and does not stop the app. Showing it as
+      // a fatal startup error covers restored panels, including Global Variables.
+      const message = event && event.message ? String(event.message) : "";
+      if (message.indexOf("ResizeObserver loop") !== -1) {
+        return;
+      }
       window.webviz_caughtTopLevelError = true;
       document.getElementById("topLevelErrorMessage").innerText = event.message;
       document.getElementById("topLevelError").style.display = "block";
