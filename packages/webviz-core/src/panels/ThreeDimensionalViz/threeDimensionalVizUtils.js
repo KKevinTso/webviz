@@ -25,6 +25,7 @@ import {
 } from "webviz-core/src/panels/ThreeDimensionalViz/commands/PointClouds/selection";
 import type { InteractionData } from "webviz-core/src/panels/ThreeDimensionalViz/Interactions/types";
 import { type LinkedGlobalVariables } from "webviz-core/src/panels/ThreeDimensionalViz/Interactions/useLinkedGlobalVariables";
+import { headingOrientation, type FollowMode } from "webviz-core/src/panels/ThreeDimensionalViz/followMode";
 import Transforms from "webviz-core/src/panels/ThreeDimensionalViz/Transforms";
 import { getField, isBobject, deepParse } from "webviz-core/src/util/binaryObjects";
 import { useDeepMemo } from "webviz-core/src/util/hooks";
@@ -62,11 +63,13 @@ export function useTransformedCameraState({
   configCameraState,
   followTf,
   followOrientation,
+  followMode,
   transforms,
 }: {
   configCameraState: $Shape<CameraState>,
   followTf?: string | false,
   followOrientation?: boolean,
+  followMode?: FollowMode,
   transforms: Transforms,
 }): { transformedCameraState: CameraState, targetPose: ?TargetPose } {
   let transformedCameraState = { ...configCameraState };
@@ -79,14 +82,30 @@ export function useTransformedCameraState({
   if (targetPose) {
     lastTargetPoseRef.current = targetPose;
     transformedCameraState.target = targetPose.target;
-    if (followOrientation) {
+    if (followMode === "heading") {
+      const heading = headingOrientation({
+        x: targetPose.targetOrientation[0],
+        y: targetPose.targetOrientation[1],
+        z: targetPose.targetOrientation[2],
+        w: targetPose.targetOrientation[3],
+      });
+      transformedCameraState.targetOrientation = [heading.x, heading.y, heading.z, heading.w];
+    } else if (followMode === "pose" || (!followMode && followOrientation)) {
       transformedCameraState.targetOrientation = targetPose.targetOrientation;
     }
   } else if (followTf && lastTargetPose) {
     // If follow is enabled but no target is available (such as when seeking), keep the camera
     // position the same as it would have been by reusing the last seen target pose.
     transformedCameraState.target = lastTargetPose.target;
-    if (followOrientation) {
+    if (followMode === "heading") {
+      const heading = headingOrientation({
+        x: lastTargetPose.targetOrientation[0],
+        y: lastTargetPose.targetOrientation[1],
+        z: lastTargetPose.targetOrientation[2],
+        w: lastTargetPose.targetOrientation[3],
+      });
+      transformedCameraState.targetOrientation = [heading.x, heading.y, heading.z, heading.w];
+    } else if (followMode === "pose" || (!followMode && followOrientation)) {
       transformedCameraState.targetOrientation = lastTargetPose.targetOrientation;
     }
   }

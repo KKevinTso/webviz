@@ -85,11 +85,25 @@ import { joinTopics } from "webviz-core/src/util/topicUtils";
 
 const { getLayoutWorker, useWorldContextValue } = getGlobalHooks().perPanelHooks().ThreeDimensionalViz;
 
+let cachedWebglSupport: ?boolean = null;
+
 function canCreateWebglContext(): boolean {
+  if (cachedWebglSupport != null) {
+    return cachedWebglSupport;
+  }
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl") || canvas.getContext("experimental-webgl"));
+    const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+    cachedWebglSupport = Boolean(gl);
+    if (gl) {
+      const loseContext = gl.getExtension("WEBGL_lose_context");
+      if (loseContext) {
+        loseContext.loseContext();
+      }
+    }
+    return cachedWebglSupport;
   } catch (_error) {
+    cachedWebglSupport = false;
     return false;
   }
 }
@@ -136,6 +150,7 @@ type Props = {|
   setSubscriptions: (subscriptions: string[]) => void,
   topics: Topic[],
   transforms: Transforms,
+  customLayerScene?: any,
 |};
 
 export type UserSelectionState = {
@@ -175,6 +190,7 @@ export default function Layout({
   topics,
   targetPose,
   transforms,
+  customLayerScene,
   setSubscriptions,
   config: {
     autoTextBackgroundColor,
@@ -783,6 +799,8 @@ export default function Layout({
           sphericalRangeScale:
             sphericalRangeScale ||
             getGlobalHooks().perPanelHooks().ThreeDimensionalViz.sceneBuilderHooks.sphericalRangeScale,
+          customLayerMarkers: (customLayerScene && customLayerScene.markers) || [],
+          gltfInstances: (customLayerScene && customLayerScene.gltfInstances) || [],
         });
       } catch (_error) {
         resumeFrame();
@@ -831,6 +849,7 @@ export default function Layout({
     worldContextValue,
     debug,
     sphericalRangeScale,
+    customLayerScene,
   ]);
 
   const setCanvasRef = useCallback((canvas) => {

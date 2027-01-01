@@ -8,6 +8,7 @@
 
 import React, { type Node, forwardRef } from "react";
 import {
+  GLTFScene,
   OffscreenWorldview,
   type CameraState,
   type MouseHandler,
@@ -52,6 +53,12 @@ type Props = {|
   measurePoints: MeasurePoints,
   resolveRenderSignal: () => void,
   sphericalRangeScale: number,
+  gltfInstances?: Array<{|
+    id: string,
+    url: string,
+    pose: any,
+    scale: any,
+  |}>,
   ...WorldSearchTextProps,
 |};
 
@@ -153,6 +160,7 @@ function World(
     measurePoints,
     resolveRenderSignal,
     sphericalRangeScale,
+    gltfInstances,
   }: Props,
   ref: OffscreenWorldview
 ) {
@@ -197,6 +205,11 @@ function World(
       top={0}
       left={0}>
       {children}
+      {(gltfInstances || []).map((instance) => (
+        <GLTFScene key={instance.id} model={instance.url}>
+          {{ pose: instance.pose, scale: instance.scale, alpha: 1 }}
+        </GLTFScene>
+      ))}
       <RenderSignalResolver resolveRenderSignal={resolveRenderSignal} />
       <WrappedWorldMarkers
         {...{

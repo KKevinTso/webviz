@@ -181,6 +181,8 @@ export function perPanelHooks() {
         expandedKeys: ["name:Topics"],
         followTf: null,
         displayFrame: null,
+        followMode: "off",
+        customLayers: [],
         cameraState: {},
         modifiedNamespaceTopics: [],
         pinTopics: false,
