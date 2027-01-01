@@ -28,6 +28,7 @@ export function panelsByCategory() {
   const Internals = require("webviz-core/src/panels/Internals").default;
   const LogPanel = require("webviz-core/src/panels/Log").default;
   const MapPanel = require("webviz-core/src/panels/Map").default;
+  const Markdown = require("webviz-core/src/panels/Markdown").default;
   const NodePlayground = require("webviz-core/src/panels/NodePlayground").default;
   const Note = require("webviz-core/src/panels/Note").default;
   const NumberOfRenders = require("webviz-core/src/panels/NumberOfRenders").default;
@@ -62,7 +63,7 @@ export function panelsByCategory() {
     { title: "Diagnostics", component: DiagnosticSummary },
     { title: "Gauge", component: Gauge },
     { title: "Indicator", component: Indicator },
-    { title: "Markdown", notYetAvailable: true },
+    { title: "Markdown", component: Markdown },
     { title: "Parameters", notYetAvailable: true },
     { title: "Publish", component: Publish },
     { title: "Service Call", notYetAvailable: true },
