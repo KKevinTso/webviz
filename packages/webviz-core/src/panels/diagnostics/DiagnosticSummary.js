@@ -185,7 +185,7 @@ function DiagnosticSummary({ config, saveConfig, openSiblingPanel, topics }: Pro
     [saveConfig, sortByLevel, staleTimeout]
   );
 
-  const buffer = useDiagnostics(topicToRender);
+  const buffer = useDiagnostics(topicToRender, currentTime);
   const displayed = React.useMemo(
     () => diagnosticsFromBuffer(buffer).map((info) => applyStaleTimeout(info, currentTime, staleTimeout)),
     [buffer, currentTime, staleTimeout]

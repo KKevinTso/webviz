@@ -136,7 +136,7 @@ function DiagnosticStatusPanel({ config, saveConfig, topics, openSiblingPanel }:
 
   const selectedDisplayName =
     selectedHardwareId != null ? getDisplayName(selectedHardwareId, selectedName || "") : null;
-  const buffer = useDiagnostics(topicToRender);
+  const buffer = useDiagnostics(topicToRender, currentTime);
   let selectedItem; // selected by name+hardware_id
   let selectedItems; // [selectedItem], or all diagnostics with selectedHardwareId if no name is selected
   if (selectedHardwareId != null) {

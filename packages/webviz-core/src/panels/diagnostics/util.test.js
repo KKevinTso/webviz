@@ -129,6 +129,15 @@ describe("diagnostics", () => {
       expect(getSortedDiagnostics(nodes, "mctm_logger", [])).toStrictEqual([mctmLogger]);
     });
 
+    it("orders search matches by how early the text appears", () => {
+      const camera = { ...mctmLogger, displayName: "camera_front: Camera", id: "camera" };
+      const imu = { ...mctmLogger, displayName: "imu_front: IMU", id: "imu" };
+      expect(getSortedDiagnostics([camera, imu], "front", []).map((node) => node.displayName)).toEqual([
+        "imu_front: IMU",
+        "camera_front: Camera",
+      ]);
+    });
+
     it("returns filtered nodes ordered by match quality", () => {
       const hardwareIdFilter = "123456";
       const prefixDiagnostic = { ...mctmLogger, displayName: "123456asdfg", id: "1" };
