@@ -68,6 +68,7 @@ import TopicTree from "webviz-core/src/panels/ThreeDimensionalViz/TopicTree/Topi
 import { TOPIC_DISPLAY_MODES } from "webviz-core/src/panels/ThreeDimensionalViz/TopicTree/TopicViewModeSelector";
 import useTopicTree, { TopicTreeContext } from "webviz-core/src/panels/ThreeDimensionalViz/TopicTree/useTopicTree";
 import Transforms from "webviz-core/src/panels/ThreeDimensionalViz/Transforms";
+import { resolveSceneRoot } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
 import { useStructuralDatatypes } from "webviz-core/src/panels/ThreeDimensionalViz/utils/datatypes";
 import type { Frame, Topic } from "webviz-core/src/players/types";
 import type { Color, OverlayIconMarker } from "webviz-core/src/types/Messages";
@@ -83,6 +84,15 @@ import supportsOffscreenCanvas from "webviz-core/src/util/supportsOffscreenCanva
 import { joinTopics } from "webviz-core/src/util/topicUtils";
 
 const { getLayoutWorker, useWorldContextValue } = getGlobalHooks().perPanelHooks().ThreeDimensionalViz;
+
+function canCreateWebglContext(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(canvas.getContext("webgl") || canvas.getContext("experimental-webgl"));
+  } catch (_error) {
+    return false;
+  }
+}
 const VIDEO_RECORDING_STYLE = { visibility: inVideoRecordingMode() ? "hidden" : "visible" };
 const DEFAULT_SELECTION_STATE = {
   clickedObjects: [],
@@ -97,6 +107,7 @@ export type LayoutToolbarSharedProps = {|
   cameraState: $Shape<CameraState>,
   followOrientation: boolean,
   followTf?: string | false,
+  displayFrame?: string | null,
   onAlignXYAxis: () => void,
   onCameraStateChange: (CameraState) => void,
   onFollowChange: (followTf?: string | false, followOrientation?: boolean) => void,
@@ -154,6 +165,7 @@ export default function Layout({
   currentTime,
   followOrientation,
   followTf,
+  displayFrame,
   frame,
   isPlaying,
   onAlignXYAxis,
@@ -204,9 +216,12 @@ export default function Layout({
   const rootTf = useMemo(
     () =>
       frame &&
-      transforms.rootOfTransform(followTf || getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame)
-        .id,
-    [frame, transforms, followTf]
+      resolveSceneRoot(
+        transforms,
+        displayFrame || followTf,
+        getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
+      ),
+    [frame, transforms, followTf, displayFrame]
   );
 
   const [availableNamespacesByTopic, setAvailableNamespacesByTopic] = useState({});
@@ -722,47 +737,58 @@ export default function Layout({
       if (!frame || !rootTf) {
         return;
       }
+      // If WebGL is unavailable, skip 3D rendering so playback is not left paused.
+      if (!canCreateWebglContext()) {
+        return;
+      }
 
       const resumeFrame = pauseFrame("3DPanel/Layout");
       resumeFrames.current.set(frameIndex, resumeFrame);
       const { width, height } = viewport;
-      const frameSent = await workerDataSender.renderFrame({
-        cleared,
-        transformElements: transforms.rawTransforms,
-        frame,
-        frameIndex,
-        playerId,
-        rootTf,
-        flattenMarkers: !!flattenMarkers,
-        selectedNamespacesByTopic,
-        settingsByKey,
-        selectedTopics,
-        globalVariables,
-        linkedGlobalVariables,
-        highlightMarkerMatchers,
-        colorOverrideMarkerMatchers,
-        currentTime,
-        width,
-        height,
-        autoTextBackgroundColor: !!autoTextBackgroundColor,
-        cameraState,
-        isPlaying: !!isPlaying,
-        isDemoMode,
-        diffModeEnabled: hasFeatureColumn && diffModeEnabled,
-        searchTextOpen,
-        searchText: searchTextWithInlinedVariables,
-        selectedMatchIndex,
-        showCrosshair,
-        polygons,
-        forcedUpdate,
-        measurePoints: measureInfo.measurePoints,
-        structuralDatatypes,
-        worldContextValue,
-        debug,
-        sphericalRangeScale:
-          sphericalRangeScale ||
-          getGlobalHooks().perPanelHooks().ThreeDimensionalViz.sceneBuilderHooks.sphericalRangeScale,
-      });
+      let frameSent = false;
+      try {
+        frameSent = await workerDataSender.renderFrame({
+          cleared,
+          transformElements: transforms.rawTransforms,
+          frame,
+          frameIndex,
+          playerId,
+          rootTf,
+          flattenMarkers: !!flattenMarkers,
+          selectedNamespacesByTopic,
+          settingsByKey,
+          selectedTopics,
+          globalVariables,
+          linkedGlobalVariables,
+          highlightMarkerMatchers,
+          colorOverrideMarkerMatchers,
+          currentTime,
+          width,
+          height,
+          autoTextBackgroundColor: !!autoTextBackgroundColor,
+          cameraState,
+          isPlaying: !!isPlaying,
+          isDemoMode,
+          diffModeEnabled: hasFeatureColumn && diffModeEnabled,
+          searchTextOpen,
+          searchText: searchTextWithInlinedVariables,
+          selectedMatchIndex,
+          showCrosshair,
+          polygons,
+          forcedUpdate,
+          measurePoints: measureInfo.measurePoints,
+          structuralDatatypes,
+          worldContextValue,
+          debug,
+          sphericalRangeScale:
+            sphericalRangeScale ||
+            getGlobalHooks().perPanelHooks().ThreeDimensionalViz.sceneBuilderHooks.sphericalRangeScale,
+        });
+      } catch (_error) {
+        resumeFrame();
+        resumeFrames.current.delete(frameIndex);
+        return;
+      }
       if (!frameSent) {
         // Frame was overridden by one coming later.
         resumeFrame();

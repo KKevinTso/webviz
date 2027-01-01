@@ -59,6 +59,7 @@ describe("panel catalog", () => {
       "Diagnostics",
       "Publish",
       "Table",
+      "Transform Tree",
       "Tab",
       "Variable Slider",
     ]);
@@ -70,7 +71,6 @@ describe("panel catalog", () => {
       "Parameters",
       "Service Call",
       "Teleop",
-      "Transform Tree",
       "Topic Graph",
     ]);
     unavailable.forEach((item) => {
@@ -88,6 +88,7 @@ describe("panel catalog", () => {
     ]);
     expect(catalog.panels.find((item) => item.title === "Log").component.panelType).toBe("RosOut");
     expect(catalog.panels.find((item) => item.title === "3D").component.panelType).toBe("3D Panel");
+    expect(catalog.panels.find((item) => item.title === "Transform Tree").component.panelType).toBe("TransformTree");
     expect(catalog.panels.find((item) => item.title === "Image").component.panelType).toBe("ImageViewPanel");
     expect(catalog.panels.find((item) => item.title === "Variable Slider").component.panelType).toBe(
       "GlobalVariableSliderPanel"
