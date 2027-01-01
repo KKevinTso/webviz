@@ -15,6 +15,88 @@ import {
   MILES_PER_HOUR_TO_KILOMETERS_PER_HOUR,
 } from "webviz-core/src/util/globalConstants";
 
+export function timeSeriesFunctionName(path: string): ?string {
+  const match = path.match(/\.(?:@)?(delta|derivative|integral|timedelta)(?:\(\))?(?:\.[A-Za-z_][A-Za-z0-9_]*\(\))*$/);
+  return match ? match[1] : undefined;
+}
+
+export function delta(
+  data: PlotChartPoint[],
+  tooltips: TimeBasedChartTooltipData[]
+): { points: PlotChartPoint[], tooltips: TimeBasedChartTooltipData[] } {
+  const points = [];
+  const newTooltips = [];
+  for (let i = 1; i < data.length; i++) {
+    const value = data[i].y - data[i - 1].y;
+    const previousTooltip = tooltips[i];
+    const point: PlotChartPoint = { x: data[i].x, y: value };
+    points.push(point);
+    newTooltips.push({
+      x: point.x,
+      y: point.y,
+      item: previousTooltip.item,
+      path: `${previousTooltip.path}.delta()`,
+      datasetKey: previousTooltip.datasetKey,
+      value,
+      constantName: undefined,
+      startTime: previousTooltip.startTime,
+    });
+  }
+  return { points, tooltips: newTooltips };
+}
+
+export function timedelta(
+  data: PlotChartPoint[],
+  tooltips: TimeBasedChartTooltipData[]
+): { points: PlotChartPoint[], tooltips: TimeBasedChartTooltipData[] } {
+  const points = [];
+  const newTooltips = [];
+  for (let i = 1; i < data.length; i++) {
+    const value = data[i].x - data[i - 1].x;
+    const previousTooltip = tooltips[i];
+    const point: PlotChartPoint = { x: data[i].x, y: value };
+    points.push(point);
+    newTooltips.push({
+      x: point.x,
+      y: point.y,
+      item: previousTooltip.item,
+      path: `${previousTooltip.path}.timedelta()`,
+      datasetKey: previousTooltip.datasetKey,
+      value,
+      constantName: undefined,
+      startTime: previousTooltip.startTime,
+    });
+  }
+  return { points, tooltips: newTooltips };
+}
+
+export function integral(
+  data: PlotChartPoint[],
+  tooltips: TimeBasedChartTooltipData[]
+): { points: PlotChartPoint[], tooltips: TimeBasedChartTooltipData[] } {
+  const points = [];
+  const newTooltips = [];
+  let total = 0;
+  for (let i = 1; i < data.length; i++) {
+    const dt = data[i].x - data[i - 1].x;
+    total += ((data[i].y + data[i - 1].y) / 2) * dt;
+    const previousTooltip = tooltips[i];
+    const point: PlotChartPoint = { x: data[i].x, y: total };
+    points.push(point);
+    newTooltips.push({
+      x: point.x,
+      y: point.y,
+      item: previousTooltip.item,
+      path: `${previousTooltip.path}.integral()`,
+      datasetKey: previousTooltip.datasetKey,
+      value: total,
+      constantName: undefined,
+      startTime: previousTooltip.startTime,
+    });
+  }
+  return { points, tooltips: newTooltips };
+}
+
 export function derivative(
   data: PlotChartPoint[],
   tooltips: TimeBasedChartTooltipData[]

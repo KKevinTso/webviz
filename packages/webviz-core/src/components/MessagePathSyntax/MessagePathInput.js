@@ -20,6 +20,7 @@ import {
   messagePathsForDatatype,
   validTerminatingStructureItem,
 } from "./messagePathsForDatatype";
+import { foxqlVariables } from "./parseFoxql";
 import parseRosPath, { resolveTopicName } from "./parseRosPath";
 import Autocomplete from "webviz-core/src/components/Autocomplete";
 import Dropdown from "webviz-core/src/components/Dropdown";
@@ -80,9 +81,9 @@ export function getFirstInvalidVariableFromRosPath(
 ): ?{| variableName: string, loc: number |} {
   const { messagePath } = rosPath;
   const globalVars = Object.keys(globalVariables);
-  return flatMap(messagePath, (path) => {
+  const fromMessagePath = flatMap(messagePath, (path) => {
     const messagePathParts = [];
-    if (path.type === "filter" && typeof path.value === "object" && !globalVars.includes(path.value.variableName)) {
+    if (path.type === "filter" && typeof path.value === "object" && path.value && !globalVars.includes(path.value.variableName)) {
       const [variableName, loc] = [path.value.variableName, path.valueLoc];
       messagePathParts.push({ variableName, loc });
     } else if (path.type === "slice") {
@@ -96,7 +97,15 @@ export function getFirstInvalidVariableFromRosPath(
       }
     }
     return messagePathParts;
-  }).filter(({ variableName }) => !tryToSetDefaultGlobalVar(variableName, setGlobalVariables))[0];
+  });
+  const fromFoxql = rosPath.foxql
+    ? foxqlVariables(rosPath.foxql)
+        .filter(({ variableName }) => !globalVars.includes(variableName))
+        .map(({ variableName, loc }) => ({ variableName, loc }))
+    : [];
+  return fromMessagePath
+    .concat(fromFoxql)
+    .filter(({ variableName }) => !tryToSetDefaultGlobalVar(variableName, setGlobalVariables))[0];
 }
 
 function getExamplePrimitive(primitiveType: RosPrimitive) {

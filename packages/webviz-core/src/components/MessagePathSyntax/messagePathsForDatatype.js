@@ -209,8 +209,11 @@ export const traverseStructure = memoizeWeak(
         }
         structureItem = structureItem.next;
       } else if (msgPathPart.type === "filter") {
-        if (structureItem.structureType !== "message" || msgPathPart.path.length === 0 || msgPathPart.value == null) {
+        if (structureItem.structureType !== "message" || msgPathPart.value === undefined) {
           return { valid: false, msgPathPart, structureItem };
+        }
+        if (msgPathPart.path.length === 0) {
+          continue;
         }
         let currentItem = structureItem;
         for (const name of msgPathPart.path) {
