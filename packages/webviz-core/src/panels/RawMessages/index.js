@@ -44,6 +44,12 @@ import { useLatestMessageDataItem } from "webviz-core/src/components/MessagePath
 import Panel from "webviz-core/src/components/Panel";
 import PanelToolbar from "webviz-core/src/components/PanelToolbar";
 import Tooltip from "webviz-core/src/components/Tooltip";
+import { parsedMessageObject, toMessageEvent } from "webviz-core/src/extensions/messageEvents";
+import {
+  convertMessageWithSchema,
+  getConvertibleSchemas,
+  subscribeExtensionRegistry,
+} from "webviz-core/src/extensions/registry";
 import { useDataSourceInfo, useMessagesByTopic } from "webviz-core/src/PanelAPI";
 import getDiff, { diffLabels, diffLabelsByLabelText } from "webviz-core/src/panels/RawMessages/getDiff";
 import { cast, type Topic } from "webviz-core/src/players/types";
@@ -70,6 +76,7 @@ export type RawMessagesConfig = {|
   diffTopicPath: string,
   diffEnabled: boolean,
   showFullMessageForDiff: boolean,
+  convertedSchema?: string,
 |};
 
 type Props = {
@@ -113,8 +120,10 @@ const maybeDeepParse = (obj: mixed): mixed => {
 
 function RawMessages(props: Props) {
   const { config, saveConfig, openSiblingPanel } = props;
-  const { topicPath, diffMethod, diffTopicPath, diffEnabled, showFullMessageForDiff } = config;
+  const { topicPath, diffMethod, diffTopicPath, diffEnabled, showFullMessageForDiff, convertedSchema } = config;
   const { topics, datatypes } = useDataSourceInfo();
+  const [, setConverterGeneration] = useState(0);
+  React.useEffect(() => subscribeExtensionRegistry(() => setConverterGeneration((value) => value + 1)), []);
 
   const topicRosPath: ?RosPath = useMemo(() => {
     const parsed = parseRosPath(topicPath);
@@ -136,6 +145,7 @@ function RawMessages(props: Props) {
   const [expandedFields, setExpandedFields] = useState(() => new Set());
 
   const topicName = topicRosPath?.topicName || "";
+  const convertibleSchemas = topic ? getConvertibleSchemas(topic.datatype) : [];
   const consecutiveMsgs = useMessagesByTopic({ topics: [topicName], historySize: 2, format: "bobjects" })[topicName];
   const cachedGetMessagePathDataItems = useCachedGetMessagePathDataItems([topicPath]);
   const prevTickMsg = consecutiveMsgs[consecutiveMsgs.length - 2];
@@ -491,6 +501,22 @@ function RawMessages(props: Props) {
         </Icon>
         <div className={styles.topicInputs}>
           <MessagePathInput index={0} path={topicPath} onChange={onTopicPathChange} inputStyle={{ height: "100%" }} />
+          {convertibleSchemas.length > 0 && topic ? (
+            <Dropdown
+              dataTest="raw-messages-schema-dropdown"
+              value={convertedSchema || topic.datatype}
+              onChange={(schema) => saveConfig({ convertedSchema: schema === topic.datatype ? "" : schema })}
+              noPortal>
+              <span value={topic.datatype} data-test={`raw-messages-schema ${topic.datatype}`}>
+                {topic.datatype}
+              </span>
+              {convertibleSchemas.map((schema) => (
+                <span key={schema} value={schema} data-test={`raw-messages-schema ${schema}`}>
+                  {schema}
+                </span>
+              ))}
+            </Dropdown>
+          ) : null}
           {diffEnabled && (
             <Flex>
               <Tooltip contents="Diff method" placement="top">
@@ -518,7 +544,28 @@ function RawMessages(props: Props) {
           )}
         </div>
       </PanelToolbar>
-      {renderSingleTopicOrDiffOutput()}
+      {convertedSchema && topic && convertedSchema !== topic.datatype
+        ? (() => {
+            const latest = consecutiveMsgs[consecutiveMsgs.length - 1];
+            if (!latest) {
+              return <EmptyState>Waiting for next message</EmptyState>;
+            }
+            const parsedLatest = { ...latest, message: parsedMessageObject(latest.message) };
+            const event = toMessageEvent(parsedLatest, topic.datatype);
+            const converted = convertMessageWithSchema(topic.datatype, convertedSchema, parsedLatest.message, event);
+            if (converted === undefined) {
+              return <EmptyState>{`No converted message for ${convertedSchema}`}</EmptyState>;
+            }
+            return (
+              <div data-test="raw-messages-converted" style={{ padding: 8, overflow: "auto" }}>
+                <div data-test="raw-messages-converted-schema" style={{ marginBottom: 8, color: "#9cdcfe" }}>
+                  {convertedSchema}
+                </div>
+                <Tree data={converted} theme={jsonTreeTheme} invertTheme={false} hideRoot />
+              </div>
+            );
+          })()
+        : renderSingleTopicOrDiffOutput()}
     </Flex>
   );
 }
@@ -529,6 +576,7 @@ RawMessages.defaultConfig = {
   diffMethod: CUSTOM_METHOD,
   diffEnabled: false,
   showFullMessageForDiff: false,
+  convertedSchema: "",
 };
 RawMessages.panelType = "RawMessages";
 

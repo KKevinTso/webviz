@@ -30,6 +30,7 @@ import StudioSidebar from "webviz-core/src/components/StudioSidebar";
 import { TinyConnectionPicker } from "webviz-core/src/components/TinyConnectionPicker";
 import Toolbar from "webviz-core/src/components/Toolbar";
 import withDragDropContext from "webviz-core/src/components/withDragDropContext";
+import { ensureExtensionsLoaded } from "webviz-core/src/extensions/registry";
 import type { State } from "webviz-core/src/reducers";
 import getGlobalStore from "webviz-core/src/store/getGlobalStore";
 import { setReactHotLoaderConfig } from "webviz-core/src/util/dev";
@@ -58,6 +59,7 @@ function App({ importPanelLayout: importPanelLayoutProp }) {
     }
     // Add a hook for integration tests.
     window.setPanelLayout = (payload) => importPanelLayoutProp(payload);
+    ensureExtensionsLoaded();
   }, [importPanelLayoutProp]);
 
   return (

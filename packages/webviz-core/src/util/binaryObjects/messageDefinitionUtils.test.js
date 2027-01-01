@@ -29,6 +29,7 @@ describe("friendlyTypeName", () => {
   it("removes slashes from primitives and message types", () => {
     expect(friendlyTypeName("time")).toBe("time");
     expect(friendlyTypeName("std_msgs/Header")).toBe("std_msgs_Header");
+    expect(friendlyTypeName("foxglove.FrameTransform")).toBe("foxglove_FrameTransform");
   });
 
   it("removes more than one slash when several are present", () => {

@@ -18,6 +18,7 @@ import signal from "webviz-core/shared/signal";
 import type { SetUserNodeDiagnostics, AddUserNodeLogs, SetUserNodeRosLib } from "webviz-core/src/actions/userNodes";
 // $FlowFixMe - flow does not like workers.
 import UserNodePlayerWorker from "sharedworker-loader?name=nodeRuntimeWorker-[hash].[ext]!webviz-core/src/players/UserNodePlayer/nodeRuntimeWorker"; // eslint-disable-line
+import { getUserScriptUtilities } from "webviz-core/src/extensions/registry";
 import { type GlobalVariables } from "webviz-core/src/hooks/useGlobalVariables";
 import { getGlobalHooks } from "webviz-core/src/loadWebviz";
 import type {
@@ -338,6 +339,10 @@ export default class UserNodePlayer implements Player {
     const { name, sourceCode } = userNode;
     const transformMessage = { name, sourceCode, topics, rosLib, datatypes: nodeDatatypes };
     const transformWorker = this._getTransformWorker();
+    await transformWorker.send(
+      "setExtensionUtilities",
+      getUserScriptUtilities().map((utility) => ({ name: utility.name, source: utility.source }))
+    );
     return transformWorker.send("transform", transformMessage);
   }
 

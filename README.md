@@ -86,6 +86,10 @@ npm run serve-static-webviz # serve static build on localhost:8080
 
 See [Running on Node 16 and newer](#running-on-node-16-and-newer) for the Node 24 verification notes.
 
+### Local extensions
+
+Install a public `.foxe` package from Settings → Extensions, or drop the file onto the visualization page. A sample package is at `packages/webviz-core/public/fixtures/webviz-sample-extension.foxe`. After install, Add panel lists the extension panel. Uninstall removes it from that catalog. Organization marketplaces and the desktop-only public registry are not implemented.
+
 ## Recording videos
 
 Prerequisites:

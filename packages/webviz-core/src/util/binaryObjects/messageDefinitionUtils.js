@@ -90,7 +90,7 @@ export const addTimeTypes = (typesByName: RosDatatypes): RosDatatypes => ({
 });
 
 // String.prototype.replaceAll is not implemented in Chrome.
-const allBadCharacters = new RegExp("[/-]", "g");
+const allBadCharacters = new RegExp("[/\\-.]", "g");
 export const friendlyTypeName = (name: string): string => name.replace(allBadCharacters, "_");
 export const deepParseSymbol = Symbol("deepParse");
 type CommonBobjectSourceData = $ReadOnly<{|

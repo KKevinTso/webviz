@@ -7,6 +7,7 @@
 //  You may not use this file except in compliance with the License.
 import transform from "webviz-core/src/players/UserNodePlayer/nodeTransformerWorker/transformer";
 import generateRosLib from "webviz-core/src/players/UserNodePlayer/nodeTransformerWorker/typegen";
+import { setExtraUtilityFiles } from "webviz-core/src/players/UserNodePlayer/nodeTransformerWorker/typescript/projectConfig";
 import Rpc from "webviz-core/src/util/Rpc";
 import { setupSendReportNotificationHandler } from "webviz-core/src/util/RpcWorkerUtils";
 import { enforceFetchIsBlocked, inSharedWorker } from "webviz-core/src/util/workers";
@@ -30,6 +31,7 @@ global.onconnect = (e) => {
   rpc.receive("close", () => {
     global.close();
   });
+  rpc.receive("setExtensionUtilities", setExtraUtilityFiles);
   rpc.receive("transform", enforceFetchIsBlocked(transform));
   rpc.receive("generateRosLib", generateRosLib);
   port.start();

@@ -11,6 +11,7 @@ import { isPlainObject } from "lodash";
 import { processMessages, registerNode } from "webviz-core/src/players/UserNodePlayer/nodeRuntimeWorker/registry";
 import transform from "webviz-core/src/players/UserNodePlayer/nodeTransformerWorker/transformer";
 import generateRosLib from "webviz-core/src/players/UserNodePlayer/nodeTransformerWorker/typegen";
+import { setExtraUtilityFiles } from "webviz-core/src/players/UserNodePlayer/nodeTransformerWorker/typescript/projectConfig";
 import { BobjectRpcReceiver } from "webviz-core/src/util/binaryObjects/BobjectRpc";
 import Rpc, { type Channel, createLinkedChannels } from "webviz-core/src/util/Rpc";
 
@@ -47,6 +48,7 @@ export default class MockUserNodePlayerWorker {
       });
     };
     receiveAndLog("generateRosLib", generateRosLib);
+    receiveAndLog("setExtensionUtilities", setExtraUtilityFiles);
     receiveAndLog("transform", transform);
     receiveAndLog("registerNode", registerNode);
     let messagesToProcess = [];

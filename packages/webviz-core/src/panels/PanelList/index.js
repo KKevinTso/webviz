@@ -21,6 +21,12 @@ import Icon from "webviz-core/src/components/Icon";
 import { Item } from "webviz-core/src/components/Menu";
 import { type PanelComponentType } from "webviz-core/src/components/Panel";
 import TextHighlight from "webviz-core/src/components/TextHighlight";
+import {
+  getExtensionPanelComponent,
+  getExtensionPanelListItems,
+  resetExtensionPanelCache,
+} from "webviz-core/src/extensions/panelCatalog";
+import { getExtensionRegistryGeneration, subscribeExtensionRegistry } from "webviz-core/src/extensions/registry";
 import { getGlobalHooks } from "webviz-core/src/loadWebviz";
 import { type TabPanelConfig } from "webviz-core/src/types/layouts";
 import type { PanelConfig, MosaicPath, MosaicDropTargetPosition, SavedProps } from "webviz-core/src/types/panels";
@@ -94,19 +100,29 @@ export function isAvailablePanelItem(item: ?PanelListItem<any>): boolean {
 // in order to avoid issues with circular imports, such as
 // FooPanel -> PanelToolbar -> PanelList -> getGlobalHooks().panelsByCategory() -> FooPanel.
 let gPanelsByCategory;
+let gPanelsByCategoryGeneration = -1;
 function getPanelsByCategory(): { [category: string]: PanelListItem<any>[] } {
-  if (!gPanelsByCategory) {
+  const generation = getExtensionRegistryGeneration();
+  if (!gPanelsByCategory || gPanelsByCategoryGeneration !== generation) {
     gPanelsByCategory = getGlobalHooks().panelsByCategory();
 
     for (const category in gPanelsByCategory) {
       gPanelsByCategory[category] = gPanelsByCategory[category].filter(Boolean);
     }
+    gPanelsByCategory.extensions = getExtensionPanelListItems();
+    gPanelsByCategoryGeneration = generation;
   }
   return gPanelsByCategory;
 }
 
 let gPanelsByType;
+let gPanelsByTypeGeneration = -1;
 export function getPanelsByType(): { [type: string]: PanelListItem<any> } {
+  const generation = getExtensionRegistryGeneration();
+  if (!gPanelsByType || gPanelsByTypeGeneration !== generation) {
+    gPanelsByType = undefined;
+    gPanelsByTypeGeneration = generation;
+  }
   if (!gPanelsByType) {
     gPanelsByType = {};
     const panelsByCategory = getPanelsByCategory();
@@ -280,9 +296,30 @@ function PanelList(props: Props) {
     setHighlightedPanelIdx(0);
   }, []);
 
+  const [registryGeneration, setRegistryGeneration] = React.useState(getExtensionRegistryGeneration());
+  React.useEffect(() => {
+    return subscribeExtensionRegistry(() => {
+      gPanelsByCategory = undefined;
+      gPanelsByType = undefined;
+      resetExtensionPanelCache();
+      setRegistryGeneration(getExtensionRegistryGeneration());
+    });
+  }, []);
+
   verifyPanels();
-  const panelCategories = React.useMemo(() => getGlobalHooks().panelCategories(), []);
-  const panelsByCategory = React.useMemo(() => getPanelsByCategory(), []);
+  const panelCategories = React.useMemo(
+    () =>
+      getGlobalHooks()
+        .panelCategories()
+        .concat([{ label: "Extensions", key: "extensions" }]),
+    // Rebuild the category list after an extension is installed or removed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [registryGeneration]
+  );
+  const panelsByCategory = React.useMemo(() => {
+    // Depend on the registry generation so installed extension panels appear immediately.
+    return registryGeneration >= 0 ? getPanelsByCategory() : getPanelsByCategory();
+  }, [registryGeneration]);
   const getFilteredItemsForCategory = React.useCallback(
     (key: string) =>
       searchQuery
@@ -422,6 +459,10 @@ function PanelList(props: Props) {
 }
 
 PanelList.getComponentForType = (type: string): any | void => {
+  const extensionPanel = getExtensionPanelComponent(type);
+  if (extensionPanel) {
+    return extensionPanel;
+  }
   const panelsByCategory = getPanelsByCategory();
   const allPanels = flatten(objectValues(panelsByCategory));
   const panel = allPanels.find((item) => item.component && item.component.panelType === type);

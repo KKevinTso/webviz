@@ -7,6 +7,7 @@
 //  You may not use this file except in compliance with the License.
 import CogIcon from "@mdi/svg/svg/cog.svg";
 import HelpCircleOutlineIcon from "@mdi/svg/svg/help-circle-outline.svg";
+import PuzzleIcon from "@mdi/svg/svg/puzzle.svg";
 import ScriptTextOutlineIcon from "@mdi/svg/svg/script-text-outline.svg";
 import React, { useState } from "react";
 import styled from "styled-components";
@@ -15,6 +16,7 @@ import ChildToggle from "webviz-core/src/components/ChildToggle";
 import Flex from "webviz-core/src/components/Flex";
 import { WrappedIcon } from "webviz-core/src/components/Icon";
 import Menu, { Item } from "webviz-core/src/components/Menu";
+import ExtensionsMenu from "webviz-core/src/extensions/ExtensionsMenu";
 import { colors } from "webviz-core/src/util/sharedStyleConstants";
 import { showHelpModalOpenSource } from "webviz-core/src/util/showHelpModalOpenSource";
 
@@ -32,24 +34,37 @@ export const SItem = styled(Item)`
 
 const SettingsMenu = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const [extensionsOpen, setExtensionsOpen] = useState(false);
   return (
-    <ChildToggle position="below" onToggle={() => setIsOpen(!isOpen)} isOpen={isOpen}>
-      <Flex center>
-        <WrappedIcon tooltip="Settings" medium fade active={isOpen} wrapper>
-          <CogIcon />
-        </WrappedIcon>
-      </Flex>
-      <Menu style={{ width: "240px", padding: "8px 0px" }}>
-        <SItem icon={<HelpCircleOutlineIcon />} onClick={showHelpModalOpenSource}>
-          Help and resources
-        </SItem>
-        <SItem
-          icon={<ScriptTextOutlineIcon />}
-          onClick={() => window.open("https://github.com/cruise-automation/webviz/blob/master/LICENSE", "_blank")}>
-          License
-        </SItem>
-      </Menu>
-    </ChildToggle>
+    <>
+      <ChildToggle position="below" onToggle={() => setIsOpen(!isOpen)} isOpen={isOpen}>
+        <Flex center>
+          <WrappedIcon tooltip="Settings" medium fade active={isOpen} wrapper dataTest="settings-button">
+            <CogIcon />
+          </WrappedIcon>
+        </Flex>
+        <Menu style={{ width: "240px", padding: "8px 0px" }}>
+          <SItem
+            icon={<PuzzleIcon />}
+            onClick={() => {
+              setIsOpen(false);
+              setExtensionsOpen(true);
+            }}
+            dataTest="settings-extensions">
+            Extensions
+          </SItem>
+          <SItem icon={<HelpCircleOutlineIcon />} onClick={showHelpModalOpenSource}>
+            Help and resources
+          </SItem>
+          <SItem
+            icon={<ScriptTextOutlineIcon />}
+            onClick={() => window.open("https://github.com/cruise-automation/webviz/blob/master/LICENSE", "_blank")}>
+            License
+          </SItem>
+        </Menu>
+      </ChildToggle>
+      <ExtensionsMenu isOpen={extensionsOpen} onRequestClose={() => setExtensionsOpen(false)} />
+    </>
   );
 };
 

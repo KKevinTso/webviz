@@ -32,7 +32,7 @@ import { clampTime, isTime, type TimestampMethod } from "webviz-core/src/util/ti
 export const BUFFER_DURATION_SECS = 1.0;
 
 export default class OrderedStampPlayer implements Player {
-  _player: UserNodePlayer;
+  _player: any;
   _messageOrder: TimestampMethod;
   // When messageOrder is "headerStamp", contains buffered, unsorted messages with receiveTime "in
   // the near future". Only messages with headers are stored.
