@@ -112,7 +112,7 @@ const missingTransformMessage = (
     return `missing transform. Is ${skipTransform.sourceTopic} present?`;
   }
   if (transforms.empty) {
-    return `missing transform. Is ${$TF} or ${$TF_STATIC} present?`;
+    return `missing transform. Is ${$TF}, ${$TF_STATIC}, or a FrameTransform topic present?`;
   }
   const frameIds = [...error.frameIds].sort().join(",");
   const s = error.frameIds.size === 1 ? "" : "s"; // for plural

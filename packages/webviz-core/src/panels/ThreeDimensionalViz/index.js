@@ -26,7 +26,13 @@ import {
 } from "webviz-core/src/panels/ThreeDimensionalViz/threeDimensionalVizUtils";
 import { type TopicDisplayMode } from "webviz-core/src/panels/ThreeDimensionalViz/TopicTree/TopicViewModeSelector";
 import Transforms from "webviz-core/src/panels/ThreeDimensionalViz/Transforms";
+import {
+  isTransformDatatype,
+  resolveSceneRoot,
+} from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
 import useTransformsNear from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/useTransformsNear";
+import getTransformStatus from "webviz-core/src/panels/ThreeDimensionalViz/transformStatus";
+import useLatestTopicMessages from "webviz-core/src/panels/ThreeDimensionalViz/useLatestTopicMessages";
 import type { Frame, Topic } from "webviz-core/src/players/types";
 import type { SaveConfig } from "webviz-core/src/types/panels";
 import { useChangeDetector } from "webviz-core/src/util/hooks";
@@ -39,6 +45,7 @@ export type ThreeDimensionalVizConfig = {
   autoTextBackgroundColor?: boolean,
   cameraState: $Shape<CameraState>,
   followTf?: string | false,
+  displayFrame?: string | null,
   followOrientation?: boolean,
   modifiedNamespaceTopics?: string[],
   pinTopics: boolean,
@@ -82,7 +89,7 @@ const BaseRenderer = (props: Props, ref) => {
     saveConfig,
     setSubscriptions,
     topics,
-    config: { autoSyncCameraState, followOrientation, followTf },
+    config: { autoSyncCameraState, followOrientation, followTf, displayFrame },
   } = props;
   const { updatePanelConfig } = React.useContext(PanelContext) || {};
 
@@ -112,11 +119,37 @@ const BaseRenderer = (props: Props, ref) => {
   const transformElements = useTransformsNear(currentTime, config.staticTransformPath);
   const calculatedTransforms = useMemo(() => new Transforms(transformElements), [transformElements]);
   const transforms = props.transforms ?? calculatedTransforms;
+  const displayFrameOptions = transforms
+    .values()
+    .map(({ id }) => id)
+    .filter(Boolean)
+    .sort();
+  const selectedDisplayFrame =
+    (displayFrame && displayFrameOptions.includes(displayFrame) && displayFrame) ||
+    (followTf && displayFrameOptions.includes(followTf) && followTf) ||
+    null;
+  const followFrame = selectedDisplayFrame || (followTf && displayFrameOptions.includes(followTf) ? followTf : null);
   const { transformedCameraState, targetPose } = useTransformedCameraState({
     configCameraState,
-    followTf,
+    followTf: followFrame,
     followOrientation,
     transforms,
+  });
+  const rootTf = resolveSceneRoot(
+    transforms,
+    followFrame,
+    getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
+  );
+  const statusTopics = useMemo(
+    () => topics.filter((topic) => !isTransformDatatype(topic.datatype)).map((topic) => topic.name),
+    [topics]
+  );
+  const statusMessages = useLatestTopicMessages(statusTopics, currentTime);
+  const transformStatus = getTransformStatus({
+    frame: Object.keys(statusMessages).length ? statusMessages : frame,
+    topics,
+    transforms,
+    rootTf,
   });
 
   const onSetSubscriptions = useCallback((subscriptions: string[]) => {
@@ -194,24 +227,61 @@ const BaseRenderer = (props: Props, ref) => {
   React.useImperativeHandle(ref, (): any => ({ onFollowChange }));
 
   return (
-    <Layout
-      cameraState={transformedCameraState}
-      config={config}
-      cleared={cleared}
-      currentTime={currentTime}
-      followOrientation={!!followOrientation}
-      followTf={followTf}
-      frame={frame}
-      isPlaying={isPlaying}
-      onAlignXYAxis={onAlignXYAxis}
-      onCameraStateChange={onCameraStateChange}
-      onFollowChange={onFollowChange}
-      saveConfig={saveConfig}
-      topics={topics}
-      targetPose={targetPose}
-      transforms={transforms}
-      setSubscriptions={onSetSubscriptions}
-    />
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }} data-test="3d-panel">
+      <div
+        data-test="3d-transform-toolbar"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 8,
+          padding: "4px 8px",
+          background: "#1b1b1b",
+          color: "#ddd",
+          fontSize: 12,
+        }}>
+        <label>
+          Display frame{" "}
+          <select
+            data-test="display-frame-select"
+            value={selectedDisplayFrame || ""}
+            onChange={(event) => {
+              const nextFrame = event.target.value || null;
+              saveConfig({ displayFrame: nextFrame, followTf: nextFrame || followTf });
+            }}>
+            <option value="">(auto)</option>
+            {displayFrameOptions.map((frameId) => (
+              <option key={frameId} value={frameId}>
+                {frameId}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span data-test="display-frame-value">{selectedDisplayFrame || "(auto)"}</span>
+        <span data-test="3d-transform-status">{transformStatus}</span>
+      </div>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <Layout
+          cameraState={transformedCameraState}
+          config={config}
+          cleared={cleared}
+          currentTime={currentTime}
+          followOrientation={!!followOrientation}
+          followTf={followFrame}
+          displayFrame={selectedDisplayFrame}
+          frame={frame}
+          isPlaying={isPlaying}
+          onAlignXYAxis={onAlignXYAxis}
+          onCameraStateChange={onCameraStateChange}
+          onFollowChange={onFollowChange}
+          saveConfig={saveConfig}
+          topics={topics}
+          targetPose={targetPose}
+          transforms={transforms}
+          setSubscriptions={onSetSubscriptions}
+        />
+      </div>
+    </div>
   );
 };
 

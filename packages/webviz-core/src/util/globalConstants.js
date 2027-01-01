@@ -52,6 +52,9 @@ export const VISUALIZATION_MSGS$WEBVIZ_MARKER = "visualization_msgs/WebvizMarker
 export const VISUALIZATION_MSGS$WEBVIZ_MARKER_ARRAY = "visualization_msgs/WebvizMarkerArray";
 export const FUTURE_VISUALIZATION_MSGS$WEBVIZ_MARKER_ARRAY = "future_visualization_msgs/WebvizMarkerArray";
 export const TF2_MSGS$TF_MESSAGE = "tf2_msgs/TFMessage";
+export const TF$TF_MESSAGE = "tf/tfMessage";
+export const FOXGLOVE$FRAME_TRANSFORM = "foxglove.FrameTransform";
+export const FOXGLOVE$FRAME_TRANSFORMS = "foxglove.FrameTransforms";
 export const VISUALIZATION_MSGS$MARKER = "visualization_msgs/Marker";
 export const VISUALIZATION_MSGS$MARKER_ARRAY = "visualization_msgs/MarkerArray";
 

@@ -36,6 +36,7 @@ export function panelsByCategory() {
   const StateTransitions = require("webviz-core/src/panels/StateTransitions").default;
   const SubscribeToList = require("webviz-core/src/panels/SubscribeToList").default;
   const Tab = require("webviz-core/src/panels/Tab").default;
+  const TransformTree = require("webviz-core/src/panels/TransformTree").default;
   const TwoDimensionalPlot = require("webviz-core/src/panels/TwoDimensionalPlot").default;
   const ThreeDimensionalViz = require("webviz-core/src/panels/ThreeDimensionalViz").default;
   const { ndash } = require("webviz-core/src/util/entities");
@@ -63,7 +64,7 @@ export function panelsByCategory() {
     { title: "Service Call", notYetAvailable: true },
     { title: "Table", component: Table },
     { title: "Teleop", notYetAvailable: true },
-    { title: "Transform Tree", notYetAvailable: true },
+    { title: "Transform Tree", component: TransformTree },
     { title: "Topic Graph", notYetAvailable: true },
     { title: "Tab", component: Tab },
     { title: "Variable Slider", component: GlobalVariableSlider },
@@ -170,6 +171,7 @@ export function perPanelHooks() {
         checkedKeys: ["name:Topics"],
         expandedKeys: ["name:Topics"],
         followTf: null,
+        displayFrame: null,
         cameraState: {},
         modifiedNamespaceTopics: [],
         pinTopics: false,

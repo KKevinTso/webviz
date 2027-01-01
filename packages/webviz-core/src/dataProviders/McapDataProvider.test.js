@@ -15,6 +15,7 @@ import MemoryCacheDataProvider from "webviz-core/src/dataProviders/MemoryCacheDa
 import ParseMessagesDataProvider from "webviz-core/src/dataProviders/ParseMessagesDataProvider";
 import { fileHasMcapMagic } from "webviz-core/src/dataProviders/readLocalFileBytes";
 import RewriteBinaryDataProvider from "webviz-core/src/dataProviders/RewriteBinaryDataProvider";
+import { extractStampedTransforms } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
 
 const dummyExtensionPoint = {
   progressCallback() {},
@@ -25,6 +26,7 @@ const dummyExtensionPoint = {
 const INDEXED = `${__dirname}/../../public/fixtures/example.mcap`;
 const UNINDEXED = `${__dirname}/../../public/fixtures/example-unindexed.mcap`;
 const MIXED = `${__dirname}/../../public/fixtures/example-mixed-unsupported.mcap`;
+const FRAME_TRANSFORM = `${__dirname}/../../public/fixtures/example-frame-transform.mcap`;
 const BAG = `${__dirname}/../../public/fixtures/example.bag`;
 
 function pipelineFor(file: string) {
@@ -192,6 +194,32 @@ describe("unsupported encoding pipeline", () => {
     );
     expect(messages.parsedMessages && messages.parsedMessages.length).toBeGreaterThan(0);
     expect(messages.parsedMessages && messages.parsedMessages[0].message.x).toEqual(expect.any(Number));
+    await provider.close();
+  });
+
+  it("decodes foxglove.FrameTransform messages from the local fixture", async () => {
+    const provider = pipelineFor(FRAME_TRANSFORM);
+    const result = await provider.initialize(dummyExtensionPoint);
+    expect(result.topics.map(({ name, datatype }) => ({ name, datatype }))).toEqual(
+      expect.arrayContaining([
+        { name: "/transforms", datatype: "foxglove.FrameTransform" },
+        { name: "/cube_marker", datatype: "visualization_msgs/Marker" },
+      ])
+    );
+    const messages = await provider.getMessages(result.start, result.end, {
+      parsedMessages: ["/transforms"],
+      bobjects: [],
+    });
+    expect(messages.parsedMessages && messages.parsedMessages.length).toBeGreaterThan(0);
+    const stamped = (messages.parsedMessages || []).flatMap((item) =>
+      extractStampedTransforms(item.message, "foxglove.FrameTransform", item.receiveTime)
+    );
+    expect(stamped.map(({ parentFrame, childFrame }) => ({ parentFrame, childFrame }))).toEqual(
+      expect.arrayContaining([
+        { parentFrame: "world", childFrame: "base_link" },
+        { parentFrame: "base_link", childFrame: "cube_frame" },
+      ])
+    );
     await provider.close();
   });
 });
