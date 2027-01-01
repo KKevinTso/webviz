@@ -15,6 +15,12 @@ import { decodeJsonMessage, jsonSchemaToMsgDefinition } from "webviz-core/src/en
 import { decodeProtobuf, protobufSchemaToMsgDefinition } from "webviz-core/src/encodings/protobuf";
 import { ros2idlToMsgDefinition } from "webviz-core/src/encodings/ros2idl";
 import { normalizeRos2MsgDefinition } from "webviz-core/src/encodings/rosMsgText";
+import { schemaDefinition } from "webviz-core/src/panels/Publish/commonRosSchemas";
+import {
+  choosePublishEncoding,
+  clientPublishFrame,
+  encodePublishPayload,
+} from "webviz-core/src/players/foxglovePublish";
 import {
   type AdvertisePayload,
   type BobjectMessage,
@@ -104,7 +110,15 @@ function readUint64LE(view: DataView, offset: number): number {
   return high * 2 ** 32 + low;
 }
 
-// Subscribes to a Foxglove WebSocket protocol v1 server. Publish is deferred.
+type ClientChannel = {|
+  id: number,
+  topic: string,
+  datatype: string,
+  encoding: string,
+|};
+
+// Subscribes to a Foxglove WebSocket protocol v1 server and can publish when the
+// server advertises the public clientPublish capability.
 export default class FoxgloveWebsocketPlayer implements Player {
   _url: string;
   _ws: ?WebSocket;
@@ -132,11 +146,17 @@ export default class FoxgloveWebsocketPlayer implements Player {
   _capabilities: $Values<typeof PlayerCapabilities>[] = [];
   _supportsParameters: boolean = false;
   _supportsParameterSubscribe: boolean = false;
+  _supportsClientPublish: boolean = false;
+  _supportedEncodings: string[] = [];
+  _requestedPublishers: AdvertisePayload[] = [];
+  _clientChannelsByTopic: Map<string, ClientChannel> = new Map();
+  _nextClientChannelId: number = 1;
   _parametersByName: Map<string, Parameter> = new Map();
   _parametersReady: boolean = false;
   _nextParameterRequestId: number = 1;
   _getAllParametersRequestId: ?string;
   _subscribedParameterNames: Set<string> = new Set();
+  _emptyProviderTimer: ?TimeoutID;
 
   constructor(url: string) {
     this._url = url;
@@ -172,10 +192,14 @@ export default class FoxgloveWebsocketPlayer implements Player {
         this._capabilities = [];
         this._supportsParameters = false;
         this._supportsParameterSubscribe = false;
+        this._supportsClientPublish = false;
+        this._supportedEncodings = [];
+        this._clientChannelsByTopic = new Map();
         this._parametersByName = new Map();
         this._parametersReady = false;
         this._getAllParametersRequestId = undefined;
         this._subscribedParameterNames = new Set();
+        this._clearEmptyProviderTimer();
         this._emitState();
         if (!this._closed) {
           setTimeout(this._open, 1000);
@@ -195,6 +219,100 @@ export default class FoxgloveWebsocketPlayer implements Player {
       return;
     }
     this._ws.send(JSON.stringify(payload));
+  }
+
+  _sendBinary(bytes: Uint8Array) {
+    if (!this._ws || this._ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    this._ws.send(bytes);
+  }
+
+  _clearEmptyProviderTimer() {
+    if (this._emptyProviderTimer) {
+      clearTimeout(this._emptyProviderTimer);
+      this._emptyProviderTimer = undefined;
+    }
+  }
+
+  _ensureEmptyProvider() {
+    if (this._providerTopics && this._providerDatatypes) {
+      return;
+    }
+    this._providerTopics = [];
+    this._providerDatatypes = EMPTY_DATATYPES;
+  }
+
+  _encodingForTopic(topic: string): ?string {
+    for (const channel of this._channelsById.values()) {
+      if (channel.topic === topic) {
+        return channel.encoding;
+      }
+    }
+    return undefined;
+  }
+
+  _definitionForPublish(topic: string, datatype: string): ?string {
+    return this._definitionByTopic[topic] || schemaDefinition(datatype, this._providerDatatypes || {});
+  }
+
+  _syncPublishers() {
+    if (!this._supportsClientPublish || !this._ws || this._ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    const wanted = new Map();
+    for (const publisher of this._requestedPublishers) {
+      if (publisher.topic) {
+        wanted.set(publisher.topic, publisher);
+      }
+    }
+    const unadvertise = [];
+    for (const [topic, channel] of this._clientChannelsByTopic.entries()) {
+      const next = wanted.get(topic);
+      const encoding = next
+        ? choosePublishEncoding(this._encodingForTopic(topic), this._supportedEncodings)
+        : channel.encoding;
+      if (!next || next.datatype !== channel.datatype || channel.encoding !== encoding) {
+        unadvertise.push(channel.id);
+        this._clientChannelsByTopic.delete(topic);
+      }
+    }
+    if (unadvertise.length > 0) {
+      this._sendJson({ op: "unadvertise", channelIds: unadvertise });
+    }
+    const advertise = [];
+    for (const publisher of wanted.values()) {
+      if (this._clientChannelsByTopic.has(publisher.topic)) {
+        continue;
+      }
+      const encoding = choosePublishEncoding(this._encodingForTopic(publisher.topic), this._supportedEncodings);
+      const channel: ClientChannel = {
+        id: this._nextClientChannelId++,
+        topic: publisher.topic,
+        datatype: publisher.datatype,
+        encoding,
+      };
+      this._clientChannelsByTopic.set(publisher.topic, channel);
+      const payload: any = {
+        id: channel.id,
+        topic: channel.topic,
+        encoding: channel.encoding,
+        schemaName: channel.datatype,
+      };
+      const definition = this._definitionForPublish(channel.topic, channel.datatype);
+      if (definition) {
+        payload.schema = definition;
+        if (channel.encoding === "ros1") {
+          payload.schemaEncoding = "ros1msg";
+        } else if (channel.encoding === "cdr") {
+          payload.schemaEncoding = "ros2msg";
+        }
+      }
+      advertise.push(payload);
+    }
+    if (advertise.length > 0) {
+      this._sendJson({ op: "advertise", channels: advertise });
+    }
   }
 
   _parameterList(): Parameter[] {
@@ -231,6 +349,8 @@ export default class FoxgloveWebsocketPlayer implements Player {
     if (this._supportsParameterSubscribe) {
       this._subscribeNewParameters();
     }
+    this._clearEmptyProviderTimer();
+    this._ensureEmptyProvider();
     this._emitState();
   }
 
@@ -268,21 +388,35 @@ export default class FoxgloveWebsocketPlayer implements Player {
       this._serverSupportsTime = serverCapabilities.includes("time");
       this._supportsParameters = serverCapabilities.includes("parameters");
       this._supportsParameterSubscribe = serverCapabilities.includes("parametersSubscribe");
+      this._supportsClientPublish = serverCapabilities.includes("clientPublish");
+      this._supportedEncodings =
+        Array.isArray(message.supportedEncodings) && message.supportedEncodings.length > 0
+          ? message.supportedEncodings.slice()
+          : ["json"];
       this._capabilities = [];
+      if (this._supportsClientPublish) {
+        this._capabilities.push(PlayerCapabilities.advertise);
+      }
       if (this._supportsParameters) {
         this._capabilities.push(PlayerCapabilities.parameters);
       }
       if (this._supportsParameterSubscribe) {
         this._capabilities.push(PlayerCapabilities.parametersSubscribe);
       }
+      this._syncPublishers();
       this._start = this._start || fromMillis(Date.now());
-      // A parameter-only server may never advertise channels. Leave initializing
-      // so the Parameters panel can read and set values.
-      if (!this._providerTopics) {
-        this._providerTopics = [];
-        this._providerDatatypes = EMPTY_DATATYPES;
-      }
       this._requestAllParameters();
+      // Wait for the first Advertise before publishing topics. Emitting an empty
+      // topic list here and then replacing it when channels arrive trips the
+      // "should not change often" warnings on a live publish server.
+      this._clearEmptyProviderTimer();
+      this._emptyProviderTimer = setTimeout(() => {
+        this._emptyProviderTimer = undefined;
+        if (!this._providerTopics) {
+          this._ensureEmptyProvider();
+          this._emitState();
+        }
+      }, 300);
       this._emitState();
       return;
     }
@@ -305,8 +439,10 @@ export default class FoxgloveWebsocketPlayer implements Player {
           schemaEncoding: channel.schemaEncoding || "",
         });
       }
+      this._clearEmptyProviderTimer();
       this._refreshTopics();
       this.setSubscriptions(this._requestedSubscriptions);
+      this._syncPublishers();
       return;
     }
     if (message.op === "unadvertise") {
@@ -466,6 +602,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
 
   close() {
     this._closed = true;
+    this._clearEmptyProviderTimer();
     if (this._ws) {
       this._ws.close();
     }
@@ -507,14 +644,32 @@ export default class FoxgloveWebsocketPlayer implements Player {
     }
   }
 
-  setPublishers(_publishers: AdvertisePayload[]) {}
-  publish(_request: PublishPayload) {
-    sendNotification(
-      "Publish is not enabled yet",
-      "Foxglove WebSocket publish is deferred until subscribe is stable.",
-      "user",
-      "warn"
-    );
+  setPublishers(publishers: AdvertisePayload[]) {
+    this._requestedPublishers = publishers;
+    this._syncPublishers();
+  }
+  publish(request: PublishPayload) {
+    if (!this._supportsClientPublish) {
+      sendNotification(
+        "Publishing is not supported",
+        "This Foxglove WebSocket server did not advertise the clientPublish capability.",
+        "user",
+        "warn"
+      );
+      return;
+    }
+    const channel = this._clientChannelsByTopic.get(request.topic);
+    if (!channel) {
+      sendNotification("Publish failed", `Topic ${request.topic} is not advertised for publishing.`, "user", "warn");
+      return;
+    }
+    try {
+      const definition = this._definitionForPublish(channel.topic, channel.datatype);
+      const payload = encodePublishPayload(channel.encoding, request.msg, definition);
+      this._sendBinary(clientPublishFrame(channel.id, payload));
+    } catch (error) {
+      sendNotification("Publish failed", error.message || String(error), "user", "error");
+    }
   }
   getParameters(parameterNames: $ReadOnlyArray<string>) {
     if (!this._supportsParameters) {

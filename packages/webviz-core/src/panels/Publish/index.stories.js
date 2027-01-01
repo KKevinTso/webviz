@@ -9,6 +9,7 @@ import { storiesOf } from "@storybook/react";
 import React from "react";
 
 import Publish from "webviz-core/src/panels/Publish";
+import { DEFAULT_PUBLISH_CONFIG } from "webviz-core/src/panels/Publish/publishConfig";
 import { PlayerCapabilities } from "webviz-core/src/players/types";
 import PanelSetup from "webviz-core/src/stories/PanelSetup";
 
@@ -25,11 +26,9 @@ const getFixture = (allowPublish) => {
 
 const advancedJSON = `{\n  "data": ""\n}`;
 const publishConfig = (advancedView: boolean, json: string) => ({
+  ...DEFAULT_PUBLISH_CONFIG,
   topicName: "/sample_topic",
   datatype: "std_msgs/String",
-  buttonText: "Publish",
-  buttonTooltip: "",
-  buttonColor: "",
   advancedView,
   value: json,
 });

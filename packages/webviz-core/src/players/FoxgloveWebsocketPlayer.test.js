@@ -28,7 +28,7 @@ class FakeWebSocket {
     FakeWebSocket.instances.push(this);
   }
 
-  send(data: string) {
+  send(data: any) {
     this.sent.push(data);
   }
 
@@ -108,6 +108,59 @@ describe("FoxgloveWebsocketPlayer parameters", () => {
     await tick();
     const updated = states[states.length - 1];
     expect(updated.activeData.parameters.find((item) => item.name === "/turtlesim/background_r").value).toBe(12);
+    player.close();
+  });
+
+  it("advertises clientPublish and sends a published message to the server", async () => {
+    const player = new FoxgloveWebsocketPlayer("ws://localhost:8765");
+    const states = [];
+    player.setListener(async (state) => {
+      states.push(state);
+    });
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.receive({
+      op: "serverInfo",
+      name: "publish-test",
+      capabilities: ["clientPublish"],
+      supportedEncodings: ["json"],
+    });
+    await tick();
+    expect(states[states.length - 1].capabilities).toContain("advertise");
+    expect(states[states.length - 1].activeData).toBeUndefined();
+
+    socket.receive({
+      op: "advertise",
+      channels: [
+        {
+          id: 1,
+          topic: "/cmd_vel",
+          encoding: "json",
+          schemaName: "geometry_msgs/Twist",
+          schema: "",
+        },
+      ],
+    });
+    await tick();
+    expect(states[states.length - 1].activeData.topics.map((topic) => topic.name)).toEqual(["/cmd_vel"]);
+
+    player.setPublishers([{ topic: "/cmd_vel", datatype: "geometry_msgs/Twist" }]);
+    const advertise = JSON.parse(
+      socket.sent.find((item) => typeof item === "string" && item.includes('"op":"advertise"'))
+    );
+    expect(advertise.channels[0].topic).toBe("/cmd_vel");
+    expect(advertise.channels[0].encoding).toBe("json");
+
+    player.publish({
+      topic: "/cmd_vel",
+      msg: { linear: { x: 1.5, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0.2 } },
+    });
+    const frame = socket.sent.find((item) => item instanceof Uint8Array);
+    expect(frame).toBeTruthy();
+    expect(frame[0]).toBe(0x01);
+    const payload = JSON.parse(new TextDecoder().decode(frame.subarray(5)));
+    expect(payload.linear.x).toBe(1.5);
+    expect(payload.angular.z).toBe(0.2);
     player.close();
   });
 });
