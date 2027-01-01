@@ -207,6 +207,16 @@ export default class McapDataProvider implements DataProvider {
       .sort()
       .map((name) => topicsByName[name]);
 
+    const fileMetadata = {};
+    try {
+      for (const listed of reader.listMetadata()) {
+        const record = (listed: any).metadata ? listed : reader.readMetadata(listed.name);
+        fileMetadata[record.name] = { ...(fileMetadata[record.name] || {}), ...record.metadata };
+      }
+    } catch (error) {
+      sendNotification("Cannot read MCAP metadata", error.message || String(error), "user", "warn");
+    }
+
     extensionPoint.progressCallback({ fullyLoadedFractionRanges: [{ start: 0, end: 1 }] });
 
     return {
@@ -219,6 +229,7 @@ export default class McapDataProvider implements DataProvider {
         messageDefinitionMd5SumByTopic,
       },
       providesParsedMessages: false,
+      fileMetadata,
     };
   }
 

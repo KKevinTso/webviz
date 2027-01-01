@@ -21,10 +21,13 @@ export type DataSourceInfo = {|
   capabilities: string[],
   startTime: ?Time, // Only `startTime`, since `endTime` can change rapidly when connected to a live system.
   playerId: string,
+  fileMetadata: { [name: string]: { [key: string]: string } },
 |};
 
+const EMPTY_FILE_METADATA = {};
+
 export default function useDataSourceInfo(): DataSourceInfo {
-  const { topics, datatypes, capabilities, startTime, playerId } = useMessagePipeline(
+  const { topics, datatypes, capabilities, startTime, playerId, fileMetadata } = useMessagePipeline(
     useCallback(
       (messagePipeline) => ({
         datatypes: messagePipeline.datatypes,
@@ -32,6 +35,7 @@ export default function useDataSourceInfo(): DataSourceInfo {
         startTime: messagePipeline.playerState.activeData?.startTime,
         capabilities: messagePipeline.playerState.capabilities,
         playerId: messagePipeline.playerState.playerId,
+        fileMetadata: messagePipeline.playerState.activeData?.fileMetadata || EMPTY_FILE_METADATA,
       }),
       []
     )
@@ -43,5 +47,6 @@ export default function useDataSourceInfo(): DataSourceInfo {
     capabilities,
     startTime,
     playerId,
+    fileMetadata,
   };
 }

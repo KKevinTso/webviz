@@ -1,6 +1,10 @@
-# Image View
+# Image
 
-The Image View panel displays images from `sensor_msgs/Image` or `sensor_msgs/CompressedImage` topics.
+The Image panel displays raw images, compressed images, and compressed video, and can overlay 2D annotations.
+
+Supported raw encodings include `8UC1`, `8UC3`, `16UC1`, `32FC1`, Bayer 8/12-bit, `bgr8`/`bgra8`/`rgb8`/`rgba8`, `mono8`/`mono16`, `nv12`, `rccg12`, `uyvy`/`yuv422`, and `yuyv`. Compressed stills: `webp`, `jpeg`/`jpg`, `png`, `avif`. Video: `h264`, `h265`, `vp9`, `av1`.
+
+When a `CameraInfo` or `CameraCalibration` topic is present, **Rectify** undistorts the image. Hover the image to read pixel coordinates and values. Right-click to download a PNG.
 
 16-bit images (`16UC1`) are currently displayed assuming the values fall into the 0&ndash;10000 range, consistent with the defaults of the ROS `image_view` tool.
 

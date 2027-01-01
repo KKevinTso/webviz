@@ -52,11 +52,26 @@ type Props = {|
   saveConfig: SaveImagePanelConfig,
   onStartRenderImage: () => OnFinishRenderImage,
   useMainThreadRenderingForTesting?: boolean,
+  renderOptions?: {|
+    rectify?: boolean,
+    colorCorrectionMatrix?: number[],
+    decoderKey?: string,
+  |},
+|};
+
+type HoverPixel = {|
+  x: number,
+  y: number,
+  r: number,
+  g: number,
+  b: number,
+  a: number,
 |};
 
 type State = {|
   error: ?Error,
   openZoomChart: boolean,
+  hoverPixel: ?HoverPixel,
 |};
 
 const SErrorMessage = styled.div`
@@ -90,6 +105,7 @@ export default class ImageCanvas extends React.Component<Props, State> {
   state = {
     error: undefined,
     openZoomChart: false,
+    hoverPixel: undefined,
   };
 
   constructor(props: Props) {
@@ -271,27 +287,63 @@ export default class ImageCanvas extends React.Component<Props, State> {
     }
   }
 
-  downloadImage = () => {
+  downloadImage = async () => {
     const { topic, image } = this.props;
-    const canvas = this._canvasRef.current;
-
-    // satisfy flow
-    if (!canvas || !image || !topic) {
+    if (!image || !topic) {
       return;
     }
+    const pngBytes = await this._getRpcWorker().send<?ArrayBuffer>("downloadPng", { id: this._id });
+    if (!pngBytes) {
+      return;
+    }
+    const blob = new Blob([pngBytes], { type: "image/png" });
+    const topicName = topic.name.slice(1);
+    const stamp = image.message.header ? image.message.header.stamp : image.message.timestamp || { sec: 0, nsec: 0 };
+    const fileName = `${topicName}-${stamp.sec}-${stamp.nsec}.png`;
+    downloadFiles([{ blob, fileName }]);
+  };
 
-    // context: https://stackoverflow.com/questions/37135417/download-canvas-as-png-in-fabric-js-giving-network-error
-    // read the canvas data as an image (png)
-    canvas.toBlob((blob) => {
-      // name the image the same name as the topic
-      // note: the / characters in the file name will be replaced with _
-      // by the browser
-      // remove the leading / so the image name doesn't start with _
-      const topicName = topic.name.slice(1);
-      const stamp = image.message.header ? image.message.header.stamp : { sec: 0, nsec: 0 };
-      const fileName = `${topicName}-${stamp.sec}-${stamp.nsec}`;
-      downloadFiles([{ blob, fileName }]);
-    });
+  _pixelFromMouseEvent = (e: SyntheticMouseEvent<HTMLCanvasElement>): ?{ x: number, y: number } => {
+    const canvas = this._canvasRef.current;
+    if (!canvas || !this.bitmapDimensions.width || !this.bitmapDimensions.height) {
+      return null;
+    }
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      return null;
+    }
+    const x = ((e.clientX - rect.left) / rect.width) * this.bitmapDimensions.width;
+    const y = ((e.clientY - rect.top) / rect.height) * this.bitmapDimensions.height;
+    if (x < 0 || y < 0 || x >= this.bitmapDimensions.width || y >= this.bitmapDimensions.height) {
+      return null;
+    }
+    return { x, y };
+  };
+
+  onCanvasMouseMove = async (e: SyntheticMouseEvent<HTMLCanvasElement>) => {
+    const point = this._pixelFromMouseEvent(e);
+    if (!point) {
+      if (this.state.hoverPixel) {
+        this.setState({ hoverPixel: undefined });
+      }
+      return;
+    }
+    try {
+      const pixel = await this._getRpcWorker().send<?HoverPixel>("getPixel", {
+        id: this._id,
+        x: point.x,
+        y: point.y,
+      });
+      this.setState({ hoverPixel: pixel || { ...point, r: 0, g: 0, b: 0, a: 0 } });
+    } catch (error) {
+      this.setState({
+        hoverPixel: { x: Math.floor(point.x), y: Math.floor(point.y), r: 0, g: 0, b: 0, a: 0 },
+      });
+    }
+  };
+
+  onCanvasMouseLeave = () => {
+    this.setState({ hoverPixel: undefined });
   };
 
   onCanvasRightClick = (e: SyntheticMouseEvent<HTMLCanvasElement>) => {
@@ -341,7 +393,7 @@ export default class ImageCanvas extends React.Component<Props, State> {
   };
 
   renderCurrentImage = debouncePromise(async () => {
-    const { image, topic, rawMarkerData, onStartRenderImage } = this.props;
+    const { image, topic, rawMarkerData, onStartRenderImage, renderOptions } = this.props;
     if (!topic) {
       return;
     }
@@ -354,6 +406,7 @@ export default class ImageCanvas extends React.Component<Props, State> {
         imageMessage: image,
         imageMessageDatatype: topic.datatype,
         rawMarkerData,
+        options: renderOptions,
       });
 
       if (dimensions) {
@@ -529,7 +582,20 @@ export default class ImageCanvas extends React.Component<Props, State> {
           <KeyListener keyDownHandlers={this.keyDownHandlers} />
           <div style={{ position: "relative" }}>
             {this.state.error && <SErrorMessage>Error: {this.state.error.message}</SErrorMessage>}
-            <canvas onContextMenu={this.onCanvasRightClick} ref={this._setCanvasRef} className={styles.canvas} />
+            <canvas
+              onContextMenu={this.onCanvasRightClick}
+              onMouseMove={this.onCanvasMouseMove}
+              onMouseLeave={this.onCanvasMouseLeave}
+              ref={this._setCanvasRef}
+              className={styles.canvas}
+            />
+            {this.state.hoverPixel && (
+              <div className={styles.pixelHover} data-test="image-pixel-hover">
+                {`x: ${this.state.hoverPixel.x}  y: ${this.state.hoverPixel.y}  rgba: ${this.state.hoverPixel.r}, ${
+                  this.state.hoverPixel.g
+                }, ${this.state.hoverPixel.b}, ${this.state.hoverPixel.a}`}
+              </div>
+            )}
             {iconMarkers && iconMarkers.length > 0 && (
               <IconMarkers
                 style={this._getIconMarkerWrapperStyle()}

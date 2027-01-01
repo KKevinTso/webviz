@@ -232,12 +232,18 @@ export default class CombinedDataProvider implements DataProvider {
       results.map(({ topics }) => topics)
     );
 
+    const fileMetadata = {};
+    for (const result of results) {
+      Object.assign(fileMetadata, result.fileMetadata || {});
+    }
+
     return {
       start,
       end,
       topics: mergedTopics,
       providesParsedMessages: results.length ? results[0].providesParsedMessages : false,
       messageDefinitions: combinedMessageDefinitions,
+      ...(Object.keys(fileMetadata).length ? { fileMetadata } : {}),
     };
   }
 

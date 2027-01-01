@@ -13,14 +13,17 @@ import MenuDownIcon from "@mdi/svg/svg/menu-down.svg";
 import WavesIcon from "@mdi/svg/svg/waves.svg";
 import cx from "classnames";
 import { uniq, keyBy, partition } from "lodash";
-import React, { useMemo, useCallback, type Node } from "react";
+import React, { useMemo, useCallback, useEffect, type Node } from "react";
 import { hot } from "react-hot-loader/root";
 import styled from "styled-components";
 
+import { parseColorCorrectionMatrix, RAW_IMAGE_COLOR_CORRECTION_METADATA } from "./colorCorrection";
 import ImageCanvas from "./ImageCanvas";
 import imageCanvasStyles from "./ImageCanvas.module.scss";
+import { isCameraInfoDatatype, isImageDatatype } from "./imageDatatypes";
 import helpContent from "./index.help.md";
 import style from "./index.module.scss";
+import { normalizeCameraInfo, normalizeImageMessage } from "./normalizeImage";
 import { getCameraInfoTopic, getCameraNamespace, getRelatedMarkerTopics, getMarkerOptions, groupTopics } from "./util";
 import Autocomplete from "webviz-core/src/components/Autocomplete";
 import ChildToggle from "webviz-core/src/components/ChildToggle";
@@ -59,6 +62,8 @@ type DefaultConfig = {|
   customMarkerTopicOptions?: string[],
   scale: number,
   synchronize: boolean,
+  rectify?: boolean,
+  cameraInfoTopic?: string,
   // Use template string to create icon text from the metadata fields of the icon msg.
   iconTextTemplate?: string,
 |};
@@ -74,6 +79,8 @@ export type Config = {|
   ...DefaultConfig,
   panelHooks?: ImageViewPanelHooks,
   transformMarkers: boolean,
+  rectify: boolean,
+  cameraInfoTopic: string,
   mode: "fit" | "fill" | "other" | null,
   zoomPercentage: ?number,
   offset: ?(number[]),
@@ -210,20 +217,30 @@ function ImageView(props: Props) {
     enabledMarkerTopics,
     panelHooks,
     transformMarkers,
+    rectify,
+    cameraInfoTopic: configuredCameraInfoTopic,
     customMarkerTopicOptions = NO_CUSTOM_OPTIONS,
     iconTextTemplate,
   } = config;
-  const { topics } = PanelAPI.useDataSourceInfo();
+  const { topics, fileMetadata } = PanelAPI.useDataSourceInfo();
   // For looking up datatype by topic name.
   const topicsKeyByTopicName = useMemo(() => keyBy(topics, "name"), [topics]);
   const isDemoMode = useExperimentalFeature("demoMode");
   const cameraTopicFullObject = useMemo(() => getTopicsByTopicName(topics)[cameraTopic], [cameraTopic, topics]);
 
+  useEffect(() => {
+    if (cameraTopic) {
+      return;
+    }
+    const firstImageTopic = (topics ?? []).find(({ datatype }) => isImageDatatype(datatype));
+    if (firstImageTopic) {
+      saveConfig({ cameraTopic: firstImageTopic.name });
+    }
+  }, [cameraTopic, topics, saveConfig]);
+
   // Namespaces represent marker topics based on the camera topic prefix (e.g. "/camera_front_medium")
   const { allCameraNamespaces, imageTopicsByNamespace } = useMemo(() => {
-    const imageTopics = (topics ?? []).filter(({ datatype }) =>
-      ["sensor_msgs/Image", "sensor_msgs/CompressedImage"].includes(datatype)
-    );
+    const imageTopics = (topics ?? []).filter(({ datatype }) => isImageDatatype(datatype));
     const topicsByNamespace = groupTopics(imageTopics);
     return { imageTopicsByNamespace: topicsByNamespace, allCameraNamespaces: [...topicsByNamespace.keys()] };
   }, [topics]);
@@ -240,6 +257,13 @@ function ImageView(props: Props) {
   const availableAndEnabledMarkerTopics = useShallowMemo(
     uniq([...defaultAvailableMarkerTopics, ...customMarkerTopicOptions, ...enabledMarkerTopics]).sort()
   );
+
+  useEffect(() => {
+    if (!cameraTopic || enabledMarkerTopics.length > 0 || defaultAvailableMarkerTopics.length === 0) {
+      return;
+    }
+    saveConfig({ enabledMarkerTopics: defaultAvailableMarkerTopics });
+  }, [cameraTopic, defaultAvailableMarkerTopics, enabledMarkerTopics.length, saveConfig]);
   const onToggleMarkerName = useCallback((markerTopic: string) => {
     saveConfig({ enabledMarkerTopics: toggle(enabledMarkerTopics, markerTopic) });
   }, [saveConfig, enabledMarkerTopics]);
@@ -270,6 +294,12 @@ function ImageView(props: Props) {
   const onToggleSynchronize = useCallback(() => {
     saveConfig({ synchronize: !synchronize });
   }, [saveConfig, synchronize]);
+
+  const onToggleRectify = useCallback(() => {
+    saveConfig({ rectify: !rectify });
+  }, [saveConfig, rectify]);
+
+  const cameraInfoTopics = useMemo(() => topics.filter(({ datatype }) => isCameraInfoDatatype(datatype)), [topics]);
 
   const imageTopicDropdown = useMemo(() => {
     const cameraNamespace = getCameraNamespace(cameraTopic);
@@ -318,12 +348,19 @@ function ImageView(props: Props) {
     );
   }, [cameraTopic, imageTopicsByNamespace, onChangeCameraTopic]);
 
-  const cameraInfoTopic = getCameraInfoTopic(cameraTopic);
-  const cameraInfo: ?CameraInfo = PanelAPI.useMessageReducer({
+  const cameraInfoTopic = configuredCameraInfoTopic || getCameraInfoTopic(cameraTopic, topics);
+  const rawCameraInfo: ?CameraInfo = PanelAPI.useMessageReducer({
     topics: cameraInfoTopic ? [cameraInfoTopic] : [],
     restore: useCallback((value) => value, []),
     addMessage: useCallback((value, { message }: TypedMessage<CameraInfo>) => message, []),
   });
+  const cameraInfo: ?CameraInfo = useMemo(() => (rawCameraInfo ? normalizeCameraInfo(rawCameraInfo) : null), [
+    rawCameraInfo,
+  ]);
+  const colorCorrectionMatrix = useMemo(
+    () => parseColorCorrectionMatrix(fileMetadata?.[RAW_IMAGE_COLOR_CORRECTION_METADATA], cameraTopic),
+    [fileMetadata, cameraTopic]
+  );
 
   const shouldSynchronize = synchronize && enabledMarkerTopics.length > 0;
   const imageAndMarkerTopics = useDeepMemo([{ topic: cameraTopic, imageScale: scale }, ...enabledMarkerTopics]);
@@ -465,6 +502,25 @@ function ImageView(props: Props) {
         <Item icon={synchronize ? <CheckboxMarkedIcon /> : <CheckboxBlankOutlineIcon />} onClick={onToggleSynchronize}>
           <span>Synchronize images and markers</span>
         </Item>
+        <Item
+          icon={rectify ? <CheckboxMarkedIcon /> : <CheckboxBlankOutlineIcon />}
+          onClick={onToggleRectify}
+          dataTest="image-rectify-toggle">
+          <span>Rectify</span>
+        </Item>
+        <SubMenu direction="right" text={`Calibration: ${cameraInfoTopic || "none"}`}>
+          <Item checked={!configuredCameraInfoTopic} onClick={() => saveConfig({ cameraInfoTopic: "" })}>
+            Auto
+          </Item>
+          {cameraInfoTopics.map((topic) => (
+            <Item
+              key={topic.name}
+              checked={configuredCameraInfoTopic === topic.name}
+              onClick={() => saveConfig({ cameraInfoTopic: topic.name })}>
+              {topic.name}
+            </Item>
+          ))}
+        </SubMenu>
         <IconTextMenu value={iconTextTemplate || ""} onChange={onIconTextChange} />
 
         <hr />
@@ -479,7 +535,20 @@ function ImageView(props: Props) {
         </SubMenu>
       </>
     ),
-    [synchronize, onToggleSynchronize, iconTextTemplate, onIconTextChange, scale, onChangeScale]
+    [
+      synchronize,
+      onToggleSynchronize,
+      rectify,
+      onToggleRectify,
+      cameraInfoTopic,
+      configuredCameraInfoTopic,
+      cameraInfoTopics,
+      saveConfig,
+      iconTextTemplate,
+      onIconTextChange,
+      scale,
+      onChangeScale,
+    ]
   );
 
   const imageMessage = parsedFrame?.[cameraTopic];
@@ -524,7 +593,7 @@ function ImageView(props: Props) {
           const topicTimestamp = (
             <TopicTimestamp
               style={{ padding: "8px 8px 0px 0px" }}
-              text={imageMessage ? formatTimeRaw(imageMessage.message.header.stamp) : ""}
+              text={imageMessage ? formatTimeRaw(normalizeImageMessage(imageMessage.message).header.stamp) : ""}
             />
           );
 
@@ -539,8 +608,8 @@ function ImageView(props: Props) {
                 onClick={() => saveConfig({ transformMarkers: !transformMarkers })}
                 tooltip={
                   transformMarkers
-                    ? "Markers are being transformed by webviz based on the camera model. Click to turn it off."
-                    : `Markers can be transformed by webviz based on the camera model. Click to turn it on.`
+                    ? "Markers are being transformed based on the camera model. Click to turn it off."
+                    : `Markers can be transformed based on the camera model. Click to turn it on.`
                 }
                 fade
                 medium>
@@ -566,11 +635,19 @@ function ImageView(props: Props) {
         <ImageCanvas
           topic={cameraTopicFullObject}
           image={imageMessageToRender}
-          rawMarkerData={rawMarkerData}
+          rawMarkerData={{
+            ...rawMarkerData,
+            cameraInfo: cameraInfo || rawMarkerData.cameraInfo,
+          }}
           iconMarkers={iconMarkersToRender}
           config={config}
           saveConfig={saveConfig}
           onStartRenderImage={onStartRenderImage}
+          renderOptions={{
+            rectify: !!rectify && !!cameraInfo,
+            colorCorrectionMatrix,
+            decoderKey: cameraTopic,
+          }}
         />
       )}
       {!showEmptyState && !isDemoMode && renderBottomBar()}
