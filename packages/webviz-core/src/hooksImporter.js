@@ -22,6 +22,7 @@ export function panelsByCategory() {
   const GlobalVariables = require("webviz-core/src/panels/GlobalVariables").default;
   const GlobalVariableSlider = require("webviz-core/src/panels/GlobalVariableSlider").default;
   const GlobalVariableDropdown = require("webviz-core/src/panels/GlobalVariableDropdown").default;
+  const Gauge = require("webviz-core/src/panels/Gauge").default;
   const ImageViewPanel = require("webviz-core/src/panels/ImageView").default;
   const Internals = require("webviz-core/src/panels/Internals").default;
   const LogPanel = require("webviz-core/src/panels/Log").default;
@@ -58,7 +59,7 @@ export function panelsByCategory() {
     { title: "Audio", component: Audio },
     { title: "Data Source Info", component: SourceInfo },
     { title: "Diagnostics", component: DiagnosticSummary },
-    { title: "Gauge", notYetAvailable: true },
+    { title: "Gauge", component: Gauge },
     { title: "Indicator", notYetAvailable: true },
     { title: "Markdown", notYetAvailable: true },
     { title: "Parameters", notYetAvailable: true },
