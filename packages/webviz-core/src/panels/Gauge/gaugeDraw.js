@@ -12,6 +12,7 @@ import {
   formatTickLabel,
   gaugeColorForValue,
   gaugeTicks,
+  thinTicks,
   visualFraction,
   type GaugeConfig,
 } from "./gaugeMath";
@@ -57,48 +58,58 @@ function drawColoredArc(
 }
 
 function visibleTicks(config: GaugeConfig, pixelSpan: number): number[] {
-  const ticks = gaugeTicks(config);
-  if (ticks.length <= 1) {
-    return ticks;
-  }
-  const minPixelGap = 8;
-  const maxMarks = Math.max(2, Math.floor(pixelSpan / minPixelGap));
-  if (ticks.length <= maxMarks) {
-    return ticks;
-  }
-  const stride = Math.ceil(ticks.length / maxMarks);
-  return ticks.filter((_, index) => index % stride === 0 || index === ticks.length - 1);
+  return thinTicks(gaugeTicks(config), pixelSpan, 8);
 }
 
-function drawDialTicks(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, config: GaugeConfig) {
-  const ticks = visibleTicks(config, Math.PI * radius);
-  const labelEvery = ticks.length > 12 ? Math.ceil(ticks.length / 8) : 1;
-  ctx.strokeStyle = "#c8c8c8";
-  ctx.fillStyle = "#d8d8d8";
-  ctx.lineWidth = 1;
-  ctx.font = "11px sans-serif";
-  ctx.textAlign = "center";
+function labeledTicks(ticks: number[], pixelSpan: number): Set<number> {
+  return new Set(thinTicks(ticks, pixelSpan, 34));
+}
+
+function drawDialTicks(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  trackWidth: number,
+  config: GaugeConfig
+) {
+  const arcOuter = radius + trackWidth / 2;
+  const ticks = visibleTicks(config, Math.PI * arcOuter);
+  const labels = labeledTicks(ticks, Math.PI * (arcOuter + 18));
+  ctx.strokeStyle = "#d0d0d0";
+  ctx.fillStyle = "#ececec";
+  ctx.lineWidth = 1.5;
+  ctx.font = "12px sans-serif";
   ctx.textBaseline = "middle";
-  ticks.forEach((tick, index) => {
+  ticks.forEach((tick) => {
     const fraction = visualFraction(tick, config);
-    const inner = pointOnDial(cx, cy, radius - 10, fraction);
-    const outer = pointOnDial(cx, cy, radius + 8, fraction);
+    const labeled = labels.has(tick);
+    const inner = pointOnDial(cx, cy, arcOuter + 2, fraction);
+    const outer = pointOnDial(cx, cy, arcOuter + (labeled ? 12 : 7), fraction);
     ctx.beginPath();
     ctx.moveTo(inner.x, inner.y);
     ctx.lineTo(outer.x, outer.y);
     ctx.stroke();
-    if (index % labelEvery === 0) {
-      const label = pointOnDial(cx, cy, radius + 22, fraction);
-      ctx.fillText(formatTickLabel(tick), label.x, label.y);
+    if (labeled) {
+      const label = pointOnDial(cx, cy, arcOuter + 24, fraction);
+      const text = formatTickLabel(tick);
+      if (fraction < 0.08) {
+        ctx.textAlign = "left";
+      } else if (fraction > 0.92) {
+        ctx.textAlign = "right";
+      } else {
+        ctx.textAlign = "center";
+      }
+      ctx.fillText(text, label.x, label.y);
     }
   });
 }
 
 function drawDial(ctx: CanvasRenderingContext2D, width: number, height: number, value: ?number, config: GaugeConfig) {
-  const pad = config.showTicks ? 36 : 16;
+  const pad = config.showTicks ? 42 : 16;
   const radius = Math.max(24, Math.min((width - pad * 2) / 2, height - pad - 28));
   const cx = width / 2;
-  const cy = Math.min(height - 24, pad + radius);
+  const cy = Math.min(height - 28, pad + radius);
   const trackWidth = Math.max(10, radius * 0.16);
 
   drawColoredArc(ctx, cx, cy, radius, trackWidth, 0, 1, config, null);
@@ -123,7 +134,7 @@ function drawDial(ctx: CanvasRenderingContext2D, width: number, height: number, 
   }
 
   if (config.showTicks) {
-    drawDialTicks(ctx, cx, cy, radius, config);
+    drawDialTicks(ctx, cx, cy, radius, trackWidth, config);
   }
 
   ctx.fillStyle = "#f0f0f0";
@@ -135,22 +146,28 @@ function drawDial(ctx: CanvasRenderingContext2D, width: number, height: number, 
 
 function drawBarTicks(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, config: GaugeConfig) {
   const ticks = visibleTicks(config, width);
-  const labelEvery = ticks.length > 12 ? Math.ceil(ticks.length / 8) : 1;
-  ctx.strokeStyle = "#c8c8c8";
-  ctx.fillStyle = "#d8d8d8";
-  ctx.lineWidth = 1;
-  ctx.font = "11px sans-serif";
-  ctx.textAlign = "center";
+  const labels = labeledTicks(ticks, width);
+  ctx.strokeStyle = "#d0d0d0";
+  ctx.fillStyle = "#ececec";
+  ctx.lineWidth = 1.5;
+  ctx.font = "12px sans-serif";
   ctx.textBaseline = "top";
-  ticks.forEach((tick, index) => {
+  ticks.forEach((tick) => {
     const fraction = visualFraction(tick, config);
     const tickX = x + fraction * width;
     ctx.beginPath();
     ctx.moveTo(tickX, y);
-    ctx.lineTo(tickX, y + 8);
+    ctx.lineTo(tickX, y + (labels.has(tick) ? 10 : 6));
     ctx.stroke();
-    if (index % labelEvery === 0) {
-      ctx.fillText(formatTickLabel(tick), tickX, y + 10);
+    if (labels.has(tick)) {
+      if (fraction < 0.04) {
+        ctx.textAlign = "left";
+      } else if (fraction > 0.96) {
+        ctx.textAlign = "right";
+      } else {
+        ctx.textAlign = "center";
+      }
+      ctx.fillText(formatTickLabel(tick), tickX, y + 12);
     }
   });
 }

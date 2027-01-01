@@ -284,6 +284,26 @@ export function gaugeTicks(config: GaugeConfig): number[] {
   return ticks;
 }
 
+export function thinTicks(ticks: number[], pixelSpan: number, minPixelGap: number): number[] {
+  if (ticks.length <= 1) {
+    return ticks;
+  }
+  const maxMarks = Math.max(2, Math.floor(Math.max(pixelSpan, minPixelGap) / minPixelGap));
+  if (ticks.length <= maxMarks) {
+    return ticks;
+  }
+  const stride = Math.ceil((ticks.length - 1) / (maxMarks - 1));
+  const thinned = [];
+  for (let index = 0; index < ticks.length; index += stride) {
+    thinned.push(ticks[index]);
+  }
+  const last = ticks[ticks.length - 1];
+  if (thinned[thinned.length - 1] !== last) {
+    thinned.push(last);
+  }
+  return thinned;
+}
+
 export function formatTickLabel(value: number): string {
   if (!Number.isFinite(value)) {
     return String(value);

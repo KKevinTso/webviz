@@ -6,7 +6,7 @@
 //  found in the LICENSE file in the root directory of this source tree.
 //  You may not use this file except in compliance with the License.
 
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { hot } from "react-hot-loader/root";
 import styled from "styled-components";
 
@@ -240,12 +240,14 @@ function Gauge({ config: rawConfig, saveConfig }: Props) {
     drawGauge(canvas, evaluation.value, config);
   }, [config, evaluation.value]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas) {
-      drawGauge(canvas, evaluation.value, config);
+    const parent = canvas && canvas.parentElement;
+    if (!canvas || !parent) {
+      return;
     }
-  }, [config, evaluation.value]);
+    redraw(parent.clientWidth, parent.clientHeight);
+  }, [config, evaluation.value, redraw]);
 
   const originSet = originIsSet(config);
 
@@ -417,9 +419,8 @@ function Gauge({ config: rawConfig, saveConfig }: Props) {
                       data-test="gauge-canvas"
                       data-style={config.style}
                       data-value={evaluation.value == null ? "" : String(evaluation.value)}
+                      data-show-ticks={config.showTicks ? "true" : "false"}
                       ref={canvasRef}
-                      width={Math.max(1, width)}
-                      height={Math.max(1, height)}
                       style={{ width: "100%", height: "100%", display: "block" }}
                     />
                   );

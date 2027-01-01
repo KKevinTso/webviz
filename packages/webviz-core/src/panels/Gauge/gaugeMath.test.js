@@ -13,6 +13,7 @@ import {
   gaugeTicks,
   mergeGaugeConfig,
   sampleGaugeColor,
+  thinTicks,
   visualFraction,
 } from "./gaugeMath";
 
@@ -40,6 +41,14 @@ describe("gaugeMath", () => {
     expect(coerceGaugeNumber(" 12.25 ")).toBe(12.25);
     expect(coerceGaugeNumber("ready")).toBeUndefined();
     expect(coerceGaugeNumber(true)).toBeUndefined();
+  });
+
+  it("keeps the first and last tick when thinning labels", () => {
+    const ticks = gaugeTicks(mergeGaugeConfig({ min: 0, max: 12, tickInterval: 0.1 }));
+    const labels = thinTicks(ticks, 200, 34);
+    expect(labels[0]).toBe(0);
+    expect(labels[labels.length - 1]).toBe(12);
+    expect(labels.length).toBeLessThan(ticks.length);
   });
 
   it("anchors ticks on the origin and spaces them in value units", () => {
