@@ -21,6 +21,16 @@ export default function LevelToString(level: number): string {
       return "ERROR";
     case 16:
       return "FATAL";
+    case 10:
+      return "DEBUG";
+    case 20:
+      return "INFO";
+    case 30:
+      return "WARN";
+    case 40:
+      return "ERROR";
+    case 50:
+      return "FATAL";
     default:
       return "?????";
   }

@@ -29,7 +29,7 @@ function Stamp(props: { stamp: Time }) {
 }
 
 type Props = {|
-  msg: { file: string, line: string, level: number, name: string, msg: string, header: Header },
+  msg: { file: string, line: string, level: number, name: string, msg: string, header?: Header, stamp?: Time },
 |};
 
 export default React.memo<Props>(function LogMessage({ msg }: Props) {
@@ -38,16 +38,21 @@ export default React.memo<Props>(function LogMessage({ msg }: Props) {
   const strLevel = LevelToString(msg.level);
 
   const levelClassName = style[strLevel.toLocaleLowerCase()];
+  const rawStamp = (msg.header && msg.header.stamp) || msg.stamp || { sec: 0, nsec: 0 };
+  const stamp = {
+    sec: rawStamp.sec || 0,
+    nsec: rawStamp.nsec != null ? rawStamp.nsec : rawStamp.nanosec || 0,
+  };
 
   // the first message line is rendered with the info/stamp/name
   // following newlines are rendered on their own line
-  const lines = msg.msg.split("\n");
+  const lines = (msg.msg || "").split("\n");
   return (
     <div title={altStr} className={`${style.container} ${levelClassName}`}>
       <div>
         <span>[{_.padStart(strLevel, 5, " ")}]</span>
         <span>
-          [<Stamp stamp={msg.header.stamp} />]
+          [<Stamp stamp={stamp} />]
         </span>
         <span>
           [{msg.name}
