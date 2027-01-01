@@ -188,55 +188,6 @@ function readPrimitive(cursor: CdrCursor, type: string): any {
   }
 }
 
-function primitiveAlign(type: string): number {
-  switch (type) {
-    case "int16":
-    case "uint16":
-      return 2;
-    case "int32":
-    case "uint32":
-    case "float32":
-    case "string":
-    case "wstring":
-      return 4;
-    case "int64":
-    case "uint64":
-    case "float64":
-    case "time":
-    case "duration":
-      return 8;
-    default:
-      return 1;
-  }
-}
-
-function structAlign(
-  definition: RosMsgDefinition,
-  definitions: RosMsgDefinition[],
-  seen: Set<string> = new Set()
-): number {
-  let maxAlign = 1;
-  const key = definition.name || "";
-  if (seen.has(key)) {
-    return 1;
-  }
-  seen.add(key);
-  for (const field of definition.definitions) {
-    if (field.isConstant) {
-      continue;
-    }
-    if (field.isArray && field.arrayLength == null) {
-      maxAlign = Math.max(maxAlign, 4);
-    }
-    if (field.isComplex) {
-      maxAlign = Math.max(maxAlign, structAlign(findDefinition(definitions, field.type), definitions, seen));
-    } else {
-      maxAlign = Math.max(maxAlign, primitiveAlign(field.type));
-    }
-  }
-  return maxAlign;
-}
-
 function readField(cursor: CdrCursor, field: RosMsgField, definitions: RosMsgDefinition[]): any {
   if (field.isConstant) {
     return undefined;
@@ -246,7 +197,8 @@ function readField(cursor: CdrCursor, field: RosMsgField, definitions: RosMsgDef
       return readPrimitive(cursor, field.type);
     }
     const nested = findDefinition(definitions, field.type);
-    cursor.align(structAlign(nested, definitions));
+    // Nested messages are not aligned as a unit. Each member aligns itself, so a
+    // DiagnosticStatus that starts with a one-byte level can follow a KeyValue string.
     return readMessage(cursor, nested, definitions);
   };
   if (!field.isArray) {
@@ -274,8 +226,9 @@ function readMessage(cursor: CdrCursor, definition: RosMsgDefinition, definition
   if (serializedFields === 0) {
     cursor.readUint8();
   }
-  // Constructed types are padded to their maximum member alignment.
-  cursor.align(structAlign(definition, definitions));
+  // CDR aligns the next field on read. Do not pad a struct out to its maximum
+  // alignment here: a DiagnosticStatus ends with a KeyValue string and the next
+  // array element starts immediately with a one-byte level.
   return message;
 }
 

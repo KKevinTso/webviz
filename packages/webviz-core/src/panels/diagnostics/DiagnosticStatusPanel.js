@@ -13,10 +13,18 @@ import { hot } from "react-hot-loader/root";
 import DiagnosticStatus from "./DiagnosticStatus";
 import helpContent from "./DiagnosticStatusPanel.help.md";
 import useDiagnostics, { type DiagnosticAutocompleteEntry } from "./useDiagnostics";
-import { getDisplayName, trimHardwareId } from "./util";
+import {
+  DIAGNOSTIC_DATATYPES,
+  applyStaleTimeout,
+  getDisplayName,
+  secondsUntilStaleOrDefault,
+  trimHardwareId,
+} from "./util";
 import Autocomplete from "webviz-core/src/components/Autocomplete";
 import EmptyState from "webviz-core/src/components/EmptyState";
 import Flex from "webviz-core/src/components/Flex";
+import { Item } from "webviz-core/src/components/Menu";
+import { useMessagePipeline } from "webviz-core/src/components/MessagePipeline";
 import Panel from "webviz-core/src/components/Panel";
 import PanelToolbar from "webviz-core/src/components/PanelToolbar";
 import TopicToRenderMenu from "webviz-core/src/components/TopicToRenderMenu";
@@ -30,6 +38,8 @@ export type Config = {
   splitFraction?: number,
   topicToRender: string,
   collapsedSections: { name: string, section: string }[],
+  numericPrecision?: number,
+  secondsUntilStale?: number,
 };
 
 type Props = {
@@ -55,18 +65,73 @@ function DiagnosticStatusPanel({ config, saveConfig, topics, openSiblingPanel }:
     autocomplete.blur();
   }, [config, saveConfig]);
 
-  const { selectedHardwareId, selectedName, splitFraction, topicToRender, collapsedSections = [] } = config;
+  const {
+    selectedHardwareId,
+    selectedName,
+    splitFraction,
+    topicToRender,
+    collapsedSections = [],
+    numericPrecision,
+    secondsUntilStale,
+  } = config;
+  const staleTimeout = secondsUntilStaleOrDefault(secondsUntilStale);
+  const currentTime = useMessagePipeline(
+    React.useCallback((ctx) => ctx.playerState.activeData && ctx.playerState.activeData.currentTime, [])
+  );
   const topicToRenderMenu = React.useMemo(
     () => (
       <TopicToRenderMenu
         topicToRender={topicToRender}
         onChange={(newTopicToRender) => saveConfig({ topicToRender: newTopicToRender })}
         topics={topics}
-        singleTopicDatatype={"diagnostic_msgs/DiagnosticArray"}
+        singleTopicDatatypes={DIAGNOSTIC_DATATYPES}
         defaultTopicToRender={$DIAGNOSTICS}
       />
     ),
     [topics, topicToRender, saveConfig]
+  );
+
+  const menuContent = React.useMemo(
+    () => (
+      <>
+        <Item>
+          <label style={{ display: "flex", alignItems: "center", width: "100%" }}>
+            Numeric precision
+            <input
+              data-test="diagnostics-numeric-precision"
+              type="number"
+              min="0"
+              step="1"
+              value={numericPrecision == null ? "" : numericPrecision}
+              placeholder="raw"
+              onClick={(event) => event.stopPropagation()}
+              onChange={(event) =>
+                saveConfig({
+                  numericPrecision: event.target.value === "" ? undefined : Number(event.target.value),
+                })
+              }
+              style={{ width: 64, marginLeft: 8 }}
+            />
+          </label>
+        </Item>
+        <Item>
+          <label style={{ display: "flex", alignItems: "center", width: "100%" }}>
+            Stale timeout
+            <input
+              data-test="diagnostics-detail-stale-timeout"
+              type="number"
+              min="0"
+              step="0.5"
+              value={staleTimeout}
+              onClick={(event) => event.stopPropagation()}
+              onChange={(event) => saveConfig({ secondsUntilStale: Number(event.target.value) })}
+              style={{ width: 64, marginLeft: 8 }}
+            />
+          </label>
+        </Item>
+      </>
+    ),
+    [numericPrecision, saveConfig, staleTimeout]
   );
 
   const selectedDisplayName =
@@ -80,9 +145,10 @@ function DiagnosticStatusPanel({ config, saveConfig, topics, openSiblingPanel }:
     if (diagnosticsByName != null) {
       for (const diagnostic of diagnosticsByName.values()) {
         if (selectedName == null || selectedName === diagnostic.status.name) {
-          items.push(diagnostic);
+          const displayed = applyStaleTimeout(diagnostic, currentTime, staleTimeout);
+          items.push(displayed);
           if (selectedName != null) {
-            selectedItem = diagnostic;
+            selectedItem = displayed;
           }
         }
       }
@@ -91,7 +157,7 @@ function DiagnosticStatusPanel({ config, saveConfig, topics, openSiblingPanel }:
   }
   return (
     <Flex scroll scrollX col>
-      <PanelToolbar floating helpContent={helpContent} additionalIcons={topicToRenderMenu}>
+      <PanelToolbar floating helpContent={helpContent} additionalIcons={topicToRenderMenu} menuContent={menuContent}>
         <Autocomplete
           placeholder={selectedDisplayName ?? "Select a diagnostic"}
           items={buffer.sortedAutocompleteEntries}
@@ -114,6 +180,7 @@ function DiagnosticStatusPanel({ config, saveConfig, topics, openSiblingPanel }:
               openSiblingPanel={openSiblingPanel}
               saveConfig={saveConfig}
               collapsedSections={collapsedSections}
+              numericPrecision={numericPrecision}
             />
           ))}
         </Flex>

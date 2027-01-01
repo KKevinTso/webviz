@@ -29,7 +29,10 @@ const messageAtLevel = (level: Level): Message => ({
 
 const diagnosticInfoAtLevel = (level: Level): DiagnosticInfo => {
   const { message } = messageAtLevel(level);
-  return computeDiagnosticInfo(message.status[0], message.header.stamp);
+  return computeDiagnosticInfo(message.status[0], message.header.stamp, {
+    sec: 1547062466,
+    nsec: 1674890,
+  });
 };
 
 describe("addMessages", () => {
@@ -56,6 +59,30 @@ describe("addMessages", () => {
         },
       ],
     });
+  });
+
+  it("reads a ROS 2 DiagnosticArray without a header sequence", () => {
+    const message: Message = {
+      topic: "/diagnostics",
+      receiveTime: { sec: 10, nsec: 0 },
+      message: {
+        header: { stamp: { sec: 10, nanosec: 5 }, frame_id: "" },
+        status: [
+          {
+            level: 1,
+            name: "Controller",
+            message: "slow",
+            hardware_id: "controller",
+            values: [{ key: "rate", value: "12.5" }],
+          },
+        ],
+      },
+    };
+    const buffer = addMessages(defaultDiagnosticsBuffer(), [message]);
+    const info = buffer.diagnosticsByNameByTrimmedHardwareId.get("controller").get("Controller");
+    expect(info.status.level).toBe(LEVELS.WARN);
+    expect(info.stamp).toEqual({ sec: 10, nsec: 5 });
+    expect(info.receiveTime).toEqual({ sec: 10, nsec: 0 });
   });
 
   it("can move a message from one level to another", () => {

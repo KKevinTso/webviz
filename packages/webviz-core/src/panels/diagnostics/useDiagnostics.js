@@ -14,6 +14,8 @@ import {
   type DiagnosticId,
   computeDiagnosticInfo,
   getDiagnosticId,
+  normalizeDiagnosticStatus,
+  stampFromDiagnosticMessage,
   trimHardwareId,
 } from "./util";
 import * as PanelAPI from "webviz-core/src/PanelAPI";
@@ -34,13 +36,17 @@ export type DiagnosticsBuffer = {|
 
 // Returns whether the buffer has been modified
 function maybeAddMessageToBuffer(buffer: DiagnosticsBuffer, message: Message): boolean {
-  const { header, status: statusArray }: DiagnosticStatusArrayMsg = message.message;
-  if (statusArray.length === 0) {
+  const payload: DiagnosticStatusArrayMsg | any = message.message;
+  const statusArray = payload && payload.status;
+  if (!statusArray || statusArray.length === 0) {
     return false;
   }
 
-  for (const status of statusArray) {
-    const info = computeDiagnosticInfo(status, header.stamp);
+  const stamp = stampFromDiagnosticMessage(payload, message.receiveTime);
+
+  for (const rawStatus of statusArray) {
+    const status = normalizeDiagnosticStatus(rawStatus);
+    const info = computeDiagnosticInfo(status, stamp, message.receiveTime);
     let newHardwareId = false;
     let newDiagnostic = false;
     const trimmedHardwareId = trimHardwareId(status.hardware_id);
