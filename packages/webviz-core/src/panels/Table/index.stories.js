@@ -10,21 +10,22 @@ import { storiesOf } from "@storybook/react";
 import React from "react";
 
 import Table from "webviz-core/src/panels/Table";
+import { DEFAULT_TABLE_CONFIG } from "webviz-core/src/panels/Table/tableConfig";
 import PanelSetup from "webviz-core/src/stories/PanelSetup";
 
-storiesOf("<Table> - Open Source", module)
+storiesOf("<Table>", module)
   .addParameters({ screenshot: { delay: 1000 } })
   .add("no topic path", () => {
     return (
       <PanelSetup fixture={{ frame: {}, topics: [] }}>
-        <Table config={{ topicPath: "" }} saveConfig={() => {}} />
+        <Table config={DEFAULT_TABLE_CONFIG} saveConfig={() => {}} />
       </PanelSetup>
     );
   })
   .add("no data", () => {
     return (
       <PanelSetup fixture={{ frame: {}, topics: [] }}>
-        <Table config={{ topicPath: "/unknown" }} saveConfig={() => {}} />
+        <Table config={{ ...DEFAULT_TABLE_CONFIG, topicPath: "/unknown" }} saveConfig={() => {}} />
       </PanelSetup>
     );
   });
