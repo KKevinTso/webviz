@@ -40,6 +40,7 @@ export const $DIAGNOSTICS = "/diagnostics";
 export const $ROSOUT = "/rosout";
 export const SOCKET_KEY = "dataSource.websocket";
 export const $WEBVIZ_SOURCE_2 = "/webviz_source_2";
+export const COMPARE_OFFSET_QUERY_KEY = "compare-offset";
 
 export const GEOMETRY_MSGS$POLYGON_STAMPED = "geometry_msgs/PolygonStamped";
 export const NAV_MSGS$OCCUPANCY_GRID = "nav_msgs/OccupancyGrid";

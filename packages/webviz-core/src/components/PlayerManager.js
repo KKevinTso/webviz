@@ -55,6 +55,7 @@ import {
   REMOTE_BAG_URL_QUERY_KEY,
   ROSBRIDGE_WEBSOCKET_URL_QUERY_KEY,
   $WEBVIZ_SOURCE_2,
+  COMPARE_OFFSET_QUERY_KEY,
 } from "webviz-core/src/util/globalConstants";
 import { useGetCurrentValue, useChangeDetector } from "webviz-core/src/util/hooks";
 import { inVideoRecordingMode, inPlaybackPerformanceMeasuringMode } from "webviz-core/src/util/inAutomatedRunMode";
@@ -97,7 +98,40 @@ function buildPlayerFromDescriptor(childDescriptor: DataProviderDescriptor, init
 
 type PlayerDefinition = {| player: Player, inputDescription: React.Node |};
 
-async function buildPlayerFromFiles(files: File[], initialMessageOrder: TimestampMethod): Promise<?PlayerDefinition> {
+function comparisonSourceDescriptor(
+  descriptor: DataProviderDescriptor,
+  prefix: string,
+  offsetSec: number
+): DataProviderDescriptor {
+  const shifted = {
+    name: CoreDataProviders.TimeShiftDataProvider,
+    args: { offsetSec },
+    children: [descriptor],
+  };
+  if (!prefix) {
+    return shifted;
+  }
+  return {
+    name: CoreDataProviders.RenameDataProvider,
+    args: { topicMapping: { [prefix]: { excludeTopics: [] } } },
+    children: [shifted],
+  };
+}
+
+function readCompareOffsetSec(): number {
+  const raw = new URLSearchParams(window.location.search).get(COMPARE_OFFSET_QUERY_KEY);
+  if (raw == null || raw === "") {
+    return 0;
+  }
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+async function buildPlayerFromFiles(
+  files: File[],
+  initialMessageOrder: TimestampMethod,
+  compareOffsetSec: number
+): Promise<?PlayerDefinition> {
   if (files.length === 0) {
     return undefined;
   } else if (files.length === 1) {
@@ -120,19 +154,24 @@ async function buildPlayerFromFiles(files: File[], initialMessageOrder: Timestam
           name: CoreDataProviders.CombinedDataProvider,
           args: {},
           children: [
-            firstDescriptor,
-            {
-              name: CoreDataProviders.RenameDataProvider,
-              args: { topicMapping: { [$WEBVIZ_SOURCE_2]: { excludeTopics: [] } } },
-              children: [secondDescriptor],
-            },
+            comparisonSourceDescriptor(firstDescriptor, "", 0),
+            comparisonSourceDescriptor(secondDescriptor, $WEBVIZ_SOURCE_2, compareOffsetSec),
           ],
         },
         initialMessageOrder
       ),
       inputDescription: (
         <>
-          Using local files <code>{files[0].name}</code> and <code>{files[1].name}</code>.
+          Comparing local files on one timeline.
+          <div>
+            Slot A: <code>{files[0].name}</code>
+          </div>
+          <div>
+            Slot B: <code>{files[1].name}</code>, topics prefixed with <code>{$WEBVIZ_SOURCE_2}</code>
+          </div>
+          <div>
+            Both sources start at time zero. Slot B start offset: <code>{compareOffsetSec}</code> seconds.
+          </div>
         </>
       ),
     };
@@ -213,6 +252,7 @@ function PlayerManager({
   setGlobalVariables: setVariables,
 }: Props) {
   const usedFiles = React.useRef<File[]>([]);
+  const compareOffsetSec = React.useRef<number>(readCompareOffsetSec());
   const globalVariablesRef = React.useRef<GlobalVariables>(globalVariables);
   const [player, setPlayerInternal] = React.useState<?OrderedStampPlayer>();
   const [inputDescription, setInputDescription] = React.useState<React.Node>("No input selected.");
@@ -326,7 +366,7 @@ function PlayerManager({
             usedFiles.current = [files[0]];
           }
           try {
-            setPlayer(await buildPlayerFromFiles(usedFiles.current, getMessageOrder()));
+            setPlayer(await buildPlayerFromFiles(usedFiles.current, getMessageOrder(), compareOffsetSec.current));
           } catch (error) {
             sendNotification("Cannot open local file", error.stack || String(error), "user", "error");
           }
@@ -334,9 +374,11 @@ function PlayerManager({
         <DropOverlay>
           <div style={{ fontSize: "4em", marginBottom: "1em" }}>Drop a bag or MCAP file to load it!</div>
           <div style={{ fontSize: "2em" }}>
-            (hold SHIFT while dropping a second bag file to add it
+            Drop two local files to compare them on one timeline.
             <br />
-            with all topics prefixed with {$WEBVIZ_SOURCE_2})
+            Slot B topics are prefixed with {$WEBVIZ_SOURCE_2}.
+            <br />
+            (hold SHIFT while dropping a second file to add it)
           </div>
         </DropOverlay>
       </DocumentDropListener>

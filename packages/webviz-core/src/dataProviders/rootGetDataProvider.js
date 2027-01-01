@@ -22,6 +22,7 @@ import MemoryCacheDataProvider from "webviz-core/src/dataProviders/MemoryCacheDa
 import ParseMessagesDataProvider from "webviz-core/src/dataProviders/ParseMessagesDataProvider";
 import RenameDataProvider from "webviz-core/src/dataProviders/RenameDataProvider";
 import RewriteBinaryDataProvider from "webviz-core/src/dataProviders/RewriteBinaryDataProvider";
+import TimeShiftDataProvider from "webviz-core/src/dataProviders/TimeShiftDataProvider";
 import type { DataProviderDescriptor, DataProvider } from "webviz-core/src/dataProviders/types";
 import UlogDataProvider from "webviz-core/src/dataProviders/UlogDataProvider";
 import WorkerDataProvider from "webviz-core/src/dataProviders/WorkerDataProvider";
@@ -40,6 +41,7 @@ const getDataProviderBase = createGetDataProvider({
   ParseMessagesDataProvider,
   RenameDataProvider,
   RewriteBinaryDataProvider,
+  TimeShiftDataProvider,
   UlogDataProvider,
   WorkerDataProvider,
   ...getGlobalHooks().getAdditionalDataProviders(),

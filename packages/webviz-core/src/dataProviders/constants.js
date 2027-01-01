@@ -18,6 +18,7 @@ export const CoreDataProviders = {
   MemoryCacheDataProvider: "MemoryCacheDataProvider",
   ParseMessagesDataProvider: "ParseMessagesDataProvider",
   RenameDataProvider: "RenameDataProvider",
+  TimeShiftDataProvider: "TimeShiftDataProvider",
   RewriteBinaryDataProvider: "RewriteBinaryDataProvider",
   RpcDataProvider: "RpcDataProvider",
   WorkerDataProvider: "WorkerDataProvider",
