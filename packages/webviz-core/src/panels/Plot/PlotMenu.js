@@ -41,17 +41,18 @@ function isValidWidth(value: string) {
   return value === "" || parseFloat(value) > 0;
 }
 
-function formatData(
-  data: PlotChartPoint,
-  dataIndex: number,
-  label: string,
-  datasetKey: string,
-  tooltips: TimeBasedChartTooltipData[]
-) {
+function isPlotSample(data: PlotChartPoint): boolean {
+  return Number.isFinite(data.x) && Number.isFinite(data.y);
+}
+
+export function countPlotSamples(datasets: DataSet[]): number {
+  return datasets.reduce((count, dataset) => count + dataset.data.filter(isPlotSample).length, 0);
+}
+
+function formatData(data: PlotChartPoint, tooltip: ?TimeBasedChartTooltipData, label: string) {
   const { x, y } = data;
-  const tooltip = tooltips.find((_tooltip) => _tooltip.datasetKey === datasetKey);
   if (!tooltip) {
-    throw new Error("Cannot find tooltip for dataset: this should never happen");
+    return [x, "", "", label, y];
   }
   const { receiveTime, headerStamp } = tooltip.item;
   const receiveTimeFloat = formatTimeRaw(receiveTime);
@@ -72,14 +73,21 @@ export function getCSVData(datasets: DataSet[], tooltips: TimeBasedChartTooltipD
   const combinedLines = [];
   combinedLines.push(headLine);
   datasets.forEach((dataset) => {
-    dataset.data.forEach((data, dataIndex) => {
-      combinedLines.push(formatData(data, dataIndex, dataset.label, dataset.key, tooltips));
+    const datasetTooltips = tooltips.filter((tooltip) => tooltip.datasetKey === dataset.key);
+    let tooltipIndex = 0;
+    dataset.data.forEach((data) => {
+      // NaN points mark gaps between preloaded ranges and are not sampled messages.
+      if (!isPlotSample(data)) {
+        return;
+      }
+      combinedLines.push(formatData(data, datasetTooltips[tooltipIndex], dataset.label));
+      tooltipIndex += 1;
     });
   });
   return combinedLines.join("\n");
 }
 
-function downloadCsvFile(datasets: DataSet[], tooltips: TimeBasedChartTooltipData[], xAxisVal: PlotXAxisVal) {
+export function downloadCsvFile(datasets: DataSet[], tooltips: TimeBasedChartTooltipData[], xAxisVal: PlotXAxisVal) {
   const csv = getCSVData(datasets, tooltips, xAxisVal);
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   downloadFiles([{ blob, fileName: `plot_data_export.csv` }]);
@@ -139,7 +147,8 @@ export default memo<Props>(function PlotMenu({
         <Item
           onClick={() => {
             downloadCsvFile(getDatasets(), getTooltips(), xAxisVal);
-          }}>
+          }}
+          dataTest="plot-download-csv">
           Download plot data (csv)
         </Item>
         <hr />

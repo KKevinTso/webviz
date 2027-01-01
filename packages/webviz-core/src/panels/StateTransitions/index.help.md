@@ -4,6 +4,8 @@ Shows when values change. Can be used for any primitive value, but is most usefu
 
 The values plotted are specified through Webviz's [message path syntax](/help/message-path-syntax).
 
-You can zoom by scrolling, and pan by dragging. Double-click to reset.
+The panel range-loads recorded data so discrete values are shown across the whole recording.
+
+You can zoom by scrolling, and pan by dragging. Double-click to reset. Click the chart to seek the recording to that time. Current playback time is marked with a vertical bar.
 
 Colors are hard-coded for the default paths. If you use a different path, you get some default colors. Please contact the Webviz team if you want more custom colors.

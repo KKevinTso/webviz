@@ -38,11 +38,11 @@ type PlotLegendProps = {|
 const shortXAxisLabel = (path: PlotXAxisVal): string => {
   switch (path) {
     case "custom":
-      return "path (accum)";
+      return "expression";
     case "index":
-      return "index";
+      return "array index";
     case "currentCustom":
-      return "path (current)";
+      return "expression (latest)";
     case "timestamp":
       return "timestamp";
     default:
@@ -107,9 +107,9 @@ export default function PlotLegend(props: PlotLegendProps) {
             onChange={(newXAxisVal) => saveConfig({ xAxisVal: newXAxisVal })}
             noPortal>
             <span value="timestamp">timestamp</span>
-            <span value="index">index</span>
-            <span value="currentCustom">msg path (current)</span>
-            <span value="custom">msg path (accumulated)</span>
+            <span value="index">array index</span>
+            <span value="currentCustom">expression (latest)</span>
+            <span value="custom">expression</span>
           </Dropdown>
         </div>
         <div

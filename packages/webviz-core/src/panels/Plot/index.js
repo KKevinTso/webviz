@@ -7,25 +7,27 @@
 //  You may not use this file except in compliance with the License.
 
 import { compact, uniq } from "lodash";
-import memoizeWeak from "memoize-weak";
 import React, { useEffect, useCallback, useMemo, useRef } from "react";
 import { hot } from "react-hot-loader/root";
 import { type Time, TimeUtil } from "rosbag";
 
 import helpContent from "./index.help.md";
 import Flex from "webviz-core/src/components/Flex";
-import { type MessageHistoryItemsByPath } from "webviz-core/src/components/MessageHistoryDEPRECATED";
 import { getTopicsFromPaths } from "webviz-core/src/components/MessagePathSyntax/parseRosPath";
 import { useDecodeMessagePathsForMessagesByTopic } from "webviz-core/src/components/MessagePathSyntax/useCachedGetMessagePathDataItems";
 import { useMessagePipeline } from "webviz-core/src/components/MessagePipeline";
 import Panel from "webviz-core/src/components/Panel";
 import PanelToolbar from "webviz-core/src/components/PanelToolbar";
-import { getTooltipItemForMessageHistoryItem, type TooltipItem } from "webviz-core/src/components/TimeBasedChart/utils";
 import { useBlocksByTopic, useDataSourceInfo, useMessagesByTopic } from "webviz-core/src/PanelAPI";
 import type { BasePlotPath, PlotPath } from "webviz-core/src/panels/Plot/internalTypes";
-import PlotChart, { getDatasetsAndTooltips, type PlotDataByPath } from "webviz-core/src/panels/Plot/PlotChart";
+import PlotChart, { getDatasetsAndTooltips } from "webviz-core/src/panels/Plot/PlotChart";
 import PlotLegend from "webviz-core/src/panels/Plot/PlotLegend";
-import PlotMenu from "webviz-core/src/panels/Plot/PlotMenu";
+import PlotMenu, { downloadCsvFile } from "webviz-core/src/panels/Plot/PlotMenu";
+import {
+  getBlockItemsByPath,
+  getPlotDataByPath,
+  mergePlotItemsByPath,
+} from "webviz-core/src/panels/Plot/plotRangeData";
 import type { PanelConfig } from "webviz-core/src/types/panels";
 import { useShallowMemo, useGetCurrentValue } from "webviz-core/src/util/hooks";
 import { fromSec, subtractTimes, toSec } from "webviz-core/src/util/time";
@@ -90,53 +92,7 @@ type Props = {
   saveConfig: ($Shape<PlotConfig>) => void,
 };
 
-// messagePathItems contains the whole parsed message, and we don't need to cache all of that.
-// Instead, throw away everything but what we need (the timestamps).
-const getPlotDataByPath = (itemsByPath: MessageHistoryItemsByPath): PlotDataByPath => {
-  const ret: PlotDataByPath = {};
-  Object.keys(itemsByPath).forEach((path) => {
-    ret[path] = [itemsByPath[path].map(getTooltipItemForMessageHistoryItem)];
-  });
-  return ret;
-};
-
-const getMessagePathItemsForBlock = memoizeWeak(
-  (decodeMessagePathsForMessagesByTopic, block): PlotDataByPath => {
-    return Object.freeze(getPlotDataByPath(decodeMessagePathsForMessagesByTopic(block)));
-  }
-);
-
 const ZERO_TIME = { sec: 0, nsec: 0 };
-
-function getBlockItemsByPath(decodeMessagePathsForMessagesByTopic, blocks) {
-  const ret = {};
-  const lastBlockIndexForPath = {};
-  blocks.forEach((block, i) => {
-    const messagePathItemsForBlock: PlotDataByPath = getMessagePathItemsForBlock(
-      decodeMessagePathsForMessagesByTopic,
-      block
-    );
-    Object.keys(messagePathItemsForBlock).forEach((path) => {
-      const existingItems: TooltipItem[][] = ret[path] || [];
-      // getMessagePathItemsForBlock returns an array of exactly one range of items.
-      const [pathItems] = messagePathItemsForBlock[path];
-      if (lastBlockIndexForPath[path] === i - 1) {
-        // If we are continuing directly from the previous block index (i - 1) then add to the
-        // existing range, otherwise start a new range
-        const currentRange = existingItems[existingItems.length - 1];
-        for (const item of pathItems) {
-          currentRange.push(item);
-        }
-      } else {
-        // Start a new contiguous range. Make a copy so we can extend it.
-        existingItems.push(pathItems.slice());
-      }
-      ret[path] = existingItems;
-      lastBlockIndexForPath[path] = i;
-    });
-  });
-  return ret;
-}
 
 function Plot(props: Props) {
   const { saveConfig, config } = props;
@@ -205,14 +161,10 @@ function Plot(props: Props) {
   );
   const { startTime } = useDataSourceInfo();
 
-  // If every streaming key is in the blocks, just use the blocks object for a stable identity.
-  const mergedItems = useMemo(
-    () =>
-      Object.keys(streamedItemsByPath).every((path) => blockItemsByPath[path] != null)
-        ? blockItemsByPath
-        : { ...streamedItemsByPath, ...blockItemsByPath },
-    [streamedItemsByPath, blockItemsByPath]
-  );
+  const mergedItems = useMemo(() => mergePlotItemsByPath(streamedItemsByPath, blockItemsByPath), [
+    streamedItemsByPath,
+    blockItemsByPath,
+  ]);
 
   // Don't filter out disabled paths when passing into getDatasetsAndTooltips, because we still want
   // easy access to the history when turning the disabled paths back on.
@@ -288,30 +240,40 @@ function Plot(props: Props) {
     [followingViewWidth, minYValue, maxYValue, saveConfig, setMinMax, setWidth, xAxisVal, getDatasets, getTooltips]
   );
 
+  const onContextMenu = useCallback((event) => {
+    event.preventDefault();
+    downloadCsvFile(datasets, tooltips, xAxisVal);
+  }, [datasets, tooltips, xAxisVal]);
+
   return (
-    <Flex col clip center style={{ position: "relative" }}>
-      <PanelToolbar helpContent={helpContent} floating menuContent={plotMenu} />
-      <PlotChart
-        paths={yAxisPaths}
-        minYValue={parseFloat(minYValue)}
-        maxYValue={parseFloat(maxYValue)}
-        saveCurrentView={saveCurrentView}
-        datasets={datasets}
-        tooltips={tooltips}
-        xAxisVal={xAxisVal}
-        currentTime={preloadingDisplayTime}
-        onClick={onClick}
-        defaultView={defaultView}
-      />
-      <PlotLegend
-        paths={yAxisPaths}
-        saveConfig={saveConfig}
-        showLegend={showLegend}
-        xAxisVal={xAxisVal}
-        xAxisPath={xAxisPath}
-        pathsWithMismatchedDataLengths={pathsWithMismatchedDataLengths}
-      />
-    </Flex>
+    <div
+      data-test="plot-panel"
+      onContextMenu={onContextMenu}
+      style={{ display: "flex", flex: "1 1 auto", minHeight: 0 }}>
+      <Flex col clip center style={{ position: "relative" }}>
+        <PanelToolbar helpContent={helpContent} floating menuContent={plotMenu} />
+        <PlotChart
+          paths={yAxisPaths}
+          minYValue={parseFloat(minYValue)}
+          maxYValue={parseFloat(maxYValue)}
+          saveCurrentView={saveCurrentView}
+          datasets={datasets}
+          tooltips={tooltips}
+          xAxisVal={xAxisVal}
+          currentTime={preloadingDisplayTime}
+          onClick={onClick}
+          defaultView={defaultView}
+        />
+        <PlotLegend
+          paths={yAxisPaths}
+          saveConfig={saveConfig}
+          showLegend={showLegend}
+          xAxisVal={xAxisVal}
+          xAxisPath={xAxisPath}
+          pathsWithMismatchedDataLengths={pathsWithMismatchedDataLengths}
+        />
+      </Flex>
+    </div>
   );
 }
 Plot.panelType = "Plot";

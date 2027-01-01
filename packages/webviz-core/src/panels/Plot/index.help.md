@@ -6,7 +6,7 @@ The values plotted are specified through Webviz's [message path syntax](/help/me
 
 In the options menu, you can set a minimum and maximum Y-value. By default, the plot will use those bounds unless the data you're looking at extends above the max Y-value or below the min Y-value; in those cases it will automatically expand. If you want to disable this behavior and force the plot to use the exact minimum and maximum Y-values entered, you can "lock" the y-axis in the options menu as well.
 
-There are 2 possible values for the x-axis - by the message's timestamp or by the message values' respective array indices.
+The x-axis can use message timestamps, a numeric expression, or array indices from the latest message.
 
 ## Timestamp as X-Axis
 
@@ -30,9 +30,11 @@ This mode always plots just the data from the latest tick.
 
 ## Message Data as X-Axis
 
-In the legend, set the x-axis mode to a "msg path" option to specify a path to the data to use for the plot's x-coordinates. For example, you could plot a line for `/some_topic.y`, with the x axis set to `/some_topic.x`.
+In the legend, set the x-axis mode to an expression option to specify a path to the data to use for the plot's x-coordinates. For example, you could plot a line for `/some_topic.y`, with the x axis set to `/some_topic.x`.
 
-To plot data from just the most recent tick, use the "msg path (current)" setting. To plot data from _all_ matching messages, use the "msg path (accumulated)" setting.
+To plot data from just the most recent tick, use the "expression (latest)" setting. To plot data from _all_ matching messages, use the "expression" setting.
+
+Right-click the plot, or use the panel menu, to export the sampled series as CSV.
 
 ## User Interactions
 
