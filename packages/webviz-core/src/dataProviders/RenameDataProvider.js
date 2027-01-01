@@ -112,6 +112,9 @@ export default class RenameDataProvider implements DataProvider {
             originalTopic: topic.name,
             datatype: topic.datatype, // TODO(JP): We might want to map datatypes with a prefix in the future, to avoid collisions.
             numMessages: topic.numMessages,
+            ...(topic.messageEncoding != null ? { messageEncoding: topic.messageEncoding } : {}),
+            ...(topic.schemaEncoding != null ? { schemaEncoding: topic.schemaEncoding } : {}),
+            ...(topic.decoded != null ? { decoded: topic.decoded } : {}),
           }))
         )
       ),
