@@ -9,6 +9,16 @@
 .layout {
   height: 0;
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: row;
+  min-height: 0;
+}
+
+.panelArea {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  position: relative;
 }
 
 $spacing: 14px;

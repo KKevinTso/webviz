@@ -35,7 +35,7 @@ function AppMenu(props: Props) {
 
   return (
     <ChildToggle position="below" onToggle={onToggle} isOpen={isOpen}>
-      <WrappedIcon medium fade active={isOpen} tooltip="Add Panel">
+      <WrappedIcon medium fade active={isOpen} tooltip="Add Panel" dataTest="add-panel-button">
         <PlusCircleOutlineIcon />
       </WrappedIcon>
       <Menu style={{ overflowY: "hidden", height: "100%" }}>
