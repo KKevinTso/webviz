@@ -85,10 +85,10 @@ describe("sourceInfoTable", () => {
       sortDesc: true,
       columnWidths: {
         topic: 64,
-        datatype: 220,
-        encoding: 140,
-        messageCount: 120,
-        frequency: 110,
+        datatype: 160,
+        encoding: 84,
+        messageCount: 116,
+        frequency: 92,
       },
     });
   });

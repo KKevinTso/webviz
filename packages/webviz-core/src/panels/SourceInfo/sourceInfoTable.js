@@ -46,12 +46,15 @@ export const SOURCE_INFO_COLUMNS: SourceInfoColumn[] = [
 
 export const MIN_COLUMN_WIDTH = 64;
 
+// Sized so the default layout panel at the 1600px acceptance window shows
+// every documented column without horizontal scrolling. Users can still drag
+// a divider to resize a column.
 export const DEFAULT_COLUMN_WIDTHS: { [SourceInfoColumnId]: number } = {
-  topic: 260,
-  datatype: 220,
-  encoding: 140,
-  messageCount: 120,
-  frequency: 110,
+  topic: 180,
+  datatype: 160,
+  encoding: 84,
+  messageCount: 116,
+  frequency: 92,
 };
 
 export const DEFAULT_SOURCE_INFO_CONFIG: SourceInfoConfig = {
