@@ -125,6 +125,8 @@ export default class StoryPlayer implements Player {
   close = () => {};
   setPublishers = () => {};
   publish = () => {};
+  getParameters = (_parameterNames: $ReadOnlyArray<string>) => {};
+  setParameters = (_parameters: $ReadOnlyArray<any>) => {};
   startPlayback = () => {};
   pausePlayback = () => {};
   setPlaybackSpeed = () => {};

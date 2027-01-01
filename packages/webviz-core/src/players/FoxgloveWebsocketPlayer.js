@@ -19,7 +19,9 @@ import {
   type AdvertisePayload,
   type BobjectMessage,
   type Message,
+  type Parameter,
   type Player,
+  PlayerCapabilities,
   type PlayerState,
   type PublishPayload,
   type SubscribePayload,
@@ -34,9 +36,12 @@ import { FREEZE_MESSAGES } from "webviz-core/src/util/globalConstants";
 import sendNotification from "webviz-core/src/util/sendNotification";
 import { fromMillis, fromNanoSec, type TimestampMethod } from "webviz-core/src/util/time";
 
-const PROTOCOL = "foxglove.websocket.v1";
+// Public Foxglove WebSocket subprotocol names. Older bridges use
+// foxglove.websocket.v1; current Foxglove SDK and Bridge 3.x servers use
+// foxglove.sdk.v1 with the same JSON/binary message format.
+const PROTOCOLS = ["foxglove.sdk.v1", "foxglove.websocket.v1"];
 const NO_WARNINGS = Object.freeze({});
-const capabilities = [];
+const EMPTY_DATATYPES = Object.freeze({});
 
 type ChannelInfo = {|
   id: number,
@@ -124,6 +129,14 @@ export default class FoxgloveWebsocketPlayer implements Player {
   _receivedBytes: number = 0;
   _messageOrder: TimestampMethod = "receiveTime";
   _serverSupportsTime: boolean = false;
+  _capabilities: $Values<typeof PlayerCapabilities>[] = [];
+  _supportsParameters: boolean = false;
+  _supportsParameterSubscribe: boolean = false;
+  _parametersByName: Map<string, Parameter> = new Map();
+  _parametersReady: boolean = false;
+  _nextParameterRequestId: number = 1;
+  _getAllParametersRequestId: ?string;
+  _subscribedParameterNames: Set<string> = new Set();
 
   constructor(url: string) {
     this._url = url;
@@ -135,7 +148,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
       return;
     }
     try {
-      const socket = new WebSocket(this._url, [PROTOCOL]);
+      const socket = new WebSocket(this._url, PROTOCOLS);
       socket.binaryType = "arraybuffer";
       this._ws = socket;
       socket.onopen = () => {
@@ -155,6 +168,14 @@ export default class FoxgloveWebsocketPlayer implements Player {
         this._subscriptionIdByChannelId = new Map();
         this._channelIdBySubscriptionId = new Map();
         this._providerTopics = undefined;
+        this._providerDatatypes = undefined;
+        this._capabilities = [];
+        this._supportsParameters = false;
+        this._supportsParameterSubscribe = false;
+        this._parametersByName = new Map();
+        this._parametersReady = false;
+        this._getAllParametersRequestId = undefined;
+        this._subscribedParameterNames = new Set();
         this._emitState();
         if (!this._closed) {
           setTimeout(this._open, 1000);
@@ -169,11 +190,108 @@ export default class FoxgloveWebsocketPlayer implements Player {
     }
   };
 
+  _sendJson(payload: any) {
+    if (!this._ws || this._ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    this._ws.send(JSON.stringify(payload));
+  }
+
+  _parameterList(): Parameter[] {
+    return Array.from(this._parametersByName.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  _normalizeParameter(raw: any): ?Parameter {
+    if (!raw || typeof raw.name !== "string" || raw.name.length === 0) {
+      return undefined;
+    }
+    const parameter: Parameter = { name: raw.name, value: raw.value };
+    if (raw.type === "byte_array" || raw.type === "float64" || raw.type === "float64_array") {
+      parameter.type = raw.type;
+    }
+    return parameter;
+  }
+
+  _applyParameterValues(parameters: any[], replaceAll: boolean) {
+    if (replaceAll) {
+      this._parametersByName = new Map();
+    }
+    for (const raw of parameters || []) {
+      const parameter = this._normalizeParameter(raw);
+      if (!parameter) {
+        continue;
+      }
+      if (parameter.value === undefined) {
+        this._parametersByName.delete(parameter.name);
+      } else {
+        this._parametersByName.set(parameter.name, parameter);
+      }
+    }
+    this._parametersReady = true;
+    if (this._supportsParameterSubscribe) {
+      this._subscribeNewParameters();
+    }
+    this._emitState();
+  }
+
+  _requestAllParameters() {
+    if (!this._supportsParameters) {
+      return;
+    }
+    const id = `get-all-${this._nextParameterRequestId++}`;
+    this._getAllParametersRequestId = id;
+    this._sendJson({ op: "getParameters", parameterNames: [], id });
+    if (this._supportsParameterSubscribe) {
+      this._sendJson({ op: "subscribeParameterUpdates", parameterNames: [] });
+    }
+  }
+
+  _subscribeNewParameters() {
+    if (!this._supportsParameterSubscribe) {
+      return;
+    }
+    const names = [];
+    for (const name of this._parametersByName.keys()) {
+      if (!this._subscribedParameterNames.has(name)) {
+        names.push(name);
+        this._subscribedParameterNames.add(name);
+      }
+    }
+    if (names.length > 0) {
+      this._sendJson({ op: "subscribeParameterUpdates", parameterNames: names });
+    }
+  }
+
   _handleJson(message: any) {
     if (message.op === "serverInfo") {
-      this._serverSupportsTime = Array.isArray(message.capabilities) && message.capabilities.includes("time");
+      const serverCapabilities = Array.isArray(message.capabilities) ? message.capabilities : [];
+      this._serverSupportsTime = serverCapabilities.includes("time");
+      this._supportsParameters = serverCapabilities.includes("parameters");
+      this._supportsParameterSubscribe = serverCapabilities.includes("parametersSubscribe");
+      this._capabilities = [];
+      if (this._supportsParameters) {
+        this._capabilities.push(PlayerCapabilities.parameters);
+      }
+      if (this._supportsParameterSubscribe) {
+        this._capabilities.push(PlayerCapabilities.parametersSubscribe);
+      }
       this._start = this._start || fromMillis(Date.now());
+      // A parameter-only server may never advertise channels. Leave initializing
+      // so the Parameters panel can read and set values.
+      if (!this._providerTopics) {
+        this._providerTopics = [];
+        this._providerDatatypes = EMPTY_DATATYPES;
+      }
+      this._requestAllParameters();
       this._emitState();
+      return;
+    }
+    if (message.op === "parameterValues") {
+      const replaceAll = !!message.id && message.id === this._getAllParametersRequestId;
+      if (replaceAll) {
+        this._getAllParametersRequestId = undefined;
+      }
+      this._applyParameterValues(message.parameters || [], replaceAll);
       return;
     }
     if (message.op === "advertise") {
@@ -302,7 +420,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
         showSpinner: true,
         showInitializing: !!this._ws,
         progress: {},
-        capabilities,
+        capabilities: this._capabilities,
         playerId: this._id,
         activeData: undefined,
       });
@@ -318,7 +436,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
       showSpinner: !this._ws,
       showInitializing: false,
       progress: {},
-      capabilities,
+      capabilities: this._capabilities,
       playerId: this._id,
       activeData: {
         messages,
@@ -335,6 +453,8 @@ export default class FoxgloveWebsocketPlayer implements Player {
         datatypes: this._providerDatatypes,
         parsedMessageDefinitionsByTopic: this._parsedMessageDefinitionsByTopic,
         playerWarnings: NO_WARNINGS,
+        parameters: this._parameterList(),
+        parametersReady: this._parametersReady,
       },
     });
   });
@@ -371,7 +491,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
       subscribe.push({ id: subscriptionId, channelId: channel.id });
     }
     if (subscribe.length > 0) {
-      this._ws.send(JSON.stringify({ op: "subscribe", subscriptions: subscribe }));
+      this._sendJson({ op: "subscribe", subscriptions: subscribe });
     }
     const unsubscribe = [];
     for (const [channelId, subscriptionId] of this._subscriptionIdByChannelId.entries()) {
@@ -383,7 +503,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
       }
     }
     if (unsubscribe.length > 0) {
-      this._ws.send(JSON.stringify({ op: "unsubscribe", subscriptionIds: unsubscribe }));
+      this._sendJson({ op: "unsubscribe", subscriptionIds: unsubscribe });
     }
   }
 
@@ -395,6 +515,44 @@ export default class FoxgloveWebsocketPlayer implements Player {
       "user",
       "warn"
     );
+  }
+  getParameters(parameterNames: $ReadOnlyArray<string>) {
+    if (!this._supportsParameters) {
+      return;
+    }
+    const names = parameterNames.slice();
+    const id =
+      names.length === 0 ? `get-all-${this._nextParameterRequestId++}` : `get-${this._nextParameterRequestId++}`;
+    if (names.length === 0) {
+      this._getAllParametersRequestId = id;
+    }
+    this._sendJson({ op: "getParameters", parameterNames: names, id });
+  }
+  setParameters(parameters: $ReadOnlyArray<Parameter>) {
+    if (!this._supportsParameters) {
+      sendNotification(
+        "Parameters are not supported",
+        "This Foxglove WebSocket server did not advertise the parameters capability.",
+        "user",
+        "warn"
+      );
+      return;
+    }
+    const id = `set-${this._nextParameterRequestId++}`;
+    this._sendJson({
+      op: "setParameters",
+      parameters: parameters.map((parameter) => {
+        const payload: any = { name: parameter.name, value: parameter.value };
+        if (parameter.type) {
+          payload.type = parameter.type;
+        }
+        return payload;
+      }),
+      id,
+    });
+    // Optimistic local update so the panel shows the edited value immediately.
+    // The server parameterValues response remains authoritative.
+    this._applyParameterValues(parameters, false);
   }
   startPlayback() {}
   pausePlayback() {}

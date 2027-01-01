@@ -740,6 +740,8 @@ export default class UserNodePlayer implements Player {
 
   setPublishers = (publishers: AdvertisePayload[]) => this._player.setPublishers(publishers);
   publish = (request: PublishPayload) => this._player.publish(request);
+  getParameters = (parameterNames: $ReadOnlyArray<string>) => this._player.getParameters(parameterNames);
+  setParameters = (parameters: $ReadOnlyArray<any>) => this._player.setParameters(parameters);
   startPlayback = () => this._player.startPlayback();
   pausePlayback = () => this._player.pausePlayback();
   setPlaybackSpeed = (speed: number) => this._player.setPlaybackSpeed(speed);

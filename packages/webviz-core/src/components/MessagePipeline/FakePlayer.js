@@ -41,6 +41,8 @@ export default class FakePlayer implements Player {
   setPlaybackSpeed() {}
   pausePlayback() {}
   publish() {}
+  getParameters(_parameterNames: $ReadOnlyArray<string>) {}
+  setParameters(_parameters: $ReadOnlyArray<any>) {}
   setPublishers(pubs: AdvertisePayload[]) {
     this.publishers = pubs;
   }
