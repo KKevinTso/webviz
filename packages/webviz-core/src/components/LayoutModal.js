@@ -15,6 +15,7 @@ import renderToBody from "webviz-core/src/components/renderToBody";
 import ShareJsonModal from "webviz-core/src/components/ShareJsonModal";
 import type { State } from "webviz-core/src/reducers";
 import type { PanelsState } from "webviz-core/src/reducers/panels";
+import { normalizeImportedLayout, serializeLayoutForExport } from "webviz-core/src/util/layout/layoutJson";
 
 type OwnProps = {|
   onRequestClose: () => void,
@@ -29,13 +30,13 @@ type Props = {|
 
 function UnconnectedLayoutModal({ onRequestClose, loadLayout: loadFetchedLayout, panels, history }: Props) {
   const onChange = useCallback((layoutPayload: PanelsState) => {
-    loadFetchedLayout(layoutPayload);
+    loadFetchedLayout(normalizeImportedLayout(layoutPayload));
   }, [loadFetchedLayout]);
   return (
     <ShareJsonModal
       history={history}
       onRequestClose={onRequestClose}
-      value={panels}
+      value={serializeLayoutForExport(panels)}
       onChange={onChange}
       noun="layout"
     />

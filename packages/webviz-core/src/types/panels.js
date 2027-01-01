@@ -73,9 +73,13 @@ export type ImportPanelLayoutPayload = {
   // layout is the object passed to react-mosaic
   layout: ?MosaicNode,
   savedProps?: SavedProps,
+  // Mosaic-style layout JSON stores the same panel configs under configById.
+  configById?: SavedProps,
   globalVariables?: GlobalVariables,
+  variables?: GlobalVariables,
   userNodes?: UserNodes,
   linkedGlobalVariables?: LinkedGlobalVariables,
+  playbackConfig?: PlaybackConfig,
   skipSettingLocalStorage?: boolean,
 };
 

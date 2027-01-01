@@ -136,7 +136,7 @@ describe("state.persistedState", () => {
         globalVariables: {},
         userNodes: {},
         linkedGlobalVariables: [],
-        playbackConfig: { speed: 0.2, messageOrder: "receiveTime" },
+        playbackConfig: { speed: 0.2, messageOrder: "receiveTime", timeDisplayMethod: "ROS" },
         version: CURRENT_LAYOUT_VERSION,
         futureFieldName: "foo",
       };
@@ -173,7 +173,11 @@ describe("state.persistedState", () => {
     store.dispatch(importPanelLayout(payload));
     store.checkState(() => {
       const globalState = storage.getItem(GLOBAL_STATE_STORAGE_KEY) || {};
-      expect(globalState.panels.playbackConfig).toEqual({ messageOrder: "receiveTime", speed: 0.2 });
+      expect(globalState.panels.playbackConfig).toEqual({
+        messageOrder: "receiveTime",
+        speed: 0.2,
+        timeDisplayMethod: "ROS",
+      });
     });
   });
 
@@ -611,6 +615,44 @@ describe("state.persistedState", () => {
     store.dispatch({ type: "LOAD_LAYOUT", payload: { layout: { foo: "baz" } } });
     store.checkState(({ persistedState: { panels } }) => {
       expect(panels.layout).toEqual({ foo: "baz" });
+    });
+  });
+
+  it("imports mosaic layout JSON with configById, variables, and playback settings", () => {
+    const store = getStore();
+    store.dispatch({
+      type: "LOAD_LAYOUT",
+      payload: {
+        layout: {
+          direction: "row",
+          first: "RawMessages!abc",
+          second: "Plot!def",
+          splitPercentage: 35,
+        },
+        configById: {
+          "RawMessages!abc": { topicPath: "/turtle1/pose" },
+          "Plot!def": { paths: [{ value: "/turtle1/pose.x", enabled: true }] },
+        },
+        variables: { robot_id: 3 },
+        playbackConfig: { speed: 1 },
+        version: CURRENT_LAYOUT_VERSION,
+      },
+    });
+    store.checkState(({ persistedState: { panels } }) => {
+      expect(panels.layout).toEqual({
+        direction: "row",
+        first: "RawMessages!abc",
+        second: "Plot!def",
+        splitPercentage: 35,
+      });
+      expect(panels.savedProps).toEqual({
+        "RawMessages!abc": { topicPath: "/turtle1/pose" },
+        "Plot!def": { paths: [{ value: "/turtle1/pose.x", enabled: true }] },
+      });
+      expect(panels.globalVariables).toEqual({ robot_id: 3 });
+      expect(panels.playbackConfig.speed).toEqual(1);
+      expect(panels.playbackConfig.messageOrder).toEqual("receiveTime");
+      expect(panels.configById).toBeUndefined();
     });
   });
 
