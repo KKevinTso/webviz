@@ -9,10 +9,12 @@
 import ApiCheckerDataProvider from "webviz-core/src/dataProviders/ApiCheckerDataProvider";
 import BagDataProvider from "webviz-core/src/dataProviders/BagDataProvider";
 import createGetDataProvider from "webviz-core/src/dataProviders/createGetDataProvider";
+import Db3DataProvider from "webviz-core/src/dataProviders/Db3DataProvider";
 import IdbCacheWriterDataProvider from "webviz-core/src/dataProviders/IdbCacheWriterDataProvider";
 import McapDataProvider from "webviz-core/src/dataProviders/McapDataProvider";
 import MeasureDataProvider from "webviz-core/src/dataProviders/MeasureDataProvider";
 import RpcDataProviderRemote from "webviz-core/src/dataProviders/RpcDataProviderRemote";
+import UlogDataProvider from "webviz-core/src/dataProviders/UlogDataProvider";
 import Rpc from "webviz-core/src/util/Rpc";
 
 // This is the open source version. There is also an internal variant.
@@ -20,7 +22,9 @@ import Rpc from "webviz-core/src/util/Rpc";
 const getDataProvider = createGetDataProvider({
   ApiCheckerDataProvider,
   BagDataProvider,
+  Db3DataProvider,
   McapDataProvider,
+  UlogDataProvider,
   MeasureDataProvider,
   IdbCacheWriterDataProvider,
 });

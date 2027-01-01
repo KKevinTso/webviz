@@ -28,7 +28,7 @@ import { getRemoteBagGuid } from "webviz-core/src/dataProviders/getRemoteBagGuid
 import { rootGetDataProvider } from "webviz-core/src/dataProviders/rootGetDataProvider";
 import {
   getLocalFileDescriptor,
-  getRemoteBagDescriptor,
+  getRemoteFileDescriptor,
 } from "webviz-core/src/dataProviders/standardDataProviderDescriptors";
 import type { DataProviderDescriptor } from "webviz-core/src/dataProviders/types";
 import { type GlobalVariables } from "webviz-core/src/hooks/useGlobalVariables";
@@ -36,6 +36,7 @@ import useUserNodes from "webviz-core/src/hooks/useUserNodes";
 import AutomatedRunPlayer from "webviz-core/src/players/automatedRun/AutomatedRunPlayer";
 import PerformanceMeasuringClient from "webviz-core/src/players/automatedRun/performanceMeasuringClient";
 import videoRecordingClient from "webviz-core/src/players/automatedRun/videoRecordingClient";
+import FoxgloveWebsocketPlayer from "webviz-core/src/players/FoxgloveWebsocketPlayer";
 import OrderedStampPlayer from "webviz-core/src/players/OrderedStampPlayer";
 import RandomAccessPlayer from "webviz-core/src/players/RandomAccessPlayer";
 import RosbridgePlayer from "webviz-core/src/players/RosbridgePlayer";
@@ -48,6 +49,8 @@ import { getGlobalVariablesFromUrl } from "webviz-core/src/util/getGlobalVariabl
 import {
   DEMO_QUERY_KEY,
   LAYOUT_URL_QUERY_KEY,
+  DEFAULT_FOXGLOVE_WEBSOCKET_URL,
+  FOXGLOVE_WEBSOCKET_URL_QUERY_KEY,
   REMOTE_BAG_URL_2_QUERY_KEY,
   REMOTE_BAG_URL_QUERY_KEY,
   ROSBRIDGE_WEBSOCKET_URL_QUERY_KEY,
@@ -147,25 +150,29 @@ async function buildPlayerFromBagURLs(
     return undefined;
   } else if (urls.length === 1) {
     return {
-      player: buildPlayerFromDescriptor(getRemoteBagDescriptor(urls[0], guids[0]), initialMessageOrder),
+      player: buildPlayerFromDescriptor(await getRemoteFileDescriptor(urls[0], guids[0]), initialMessageOrder),
       inputDescription: (
         <>
-          Streaming bag from <code>{urls[0]}</code>.
+          Streaming file from <code>{urls[0]}</code>.
         </>
       ),
     };
   } else if (urls.length === 2) {
+    const [firstDescriptor, secondDescriptor] = await Promise.all([
+      getRemoteFileDescriptor(urls[0], guids[0]),
+      getRemoteFileDescriptor(urls[1], guids[1]),
+    ]);
     return {
       player: buildPlayerFromDescriptor(
         {
           name: CoreDataProviders.CombinedDataProvider,
           args: {},
           children: [
-            getRemoteBagDescriptor(urls[0], guids[0]),
+            firstDescriptor,
             {
               name: CoreDataProviders.RenameDataProvider,
               args: { topicMapping: { [$WEBVIZ_SOURCE_2]: { excludeTopics: [] } } },
-              children: [getRemoteBagDescriptor(urls[1], guids[1])],
+              children: [secondDescriptor],
             },
           ],
         },
@@ -173,7 +180,7 @@ async function buildPlayerFromBagURLs(
       ),
       inputDescription: (
         <>
-          Streaming bag from <code>{urls[0]}</code> and <code>{urls[1]}</code>.
+          Streaming files from <code>{urls[0]}</code> and <code>{urls[1]}</code>.
         </>
       ),
     };
@@ -278,6 +285,16 @@ function PlayerManager({
       const urls = [params.get(REMOTE_BAG_URL_QUERY_KEY), params.get(REMOTE_BAG_URL_2_QUERY_KEY)].filter(Boolean);
       buildPlayerFromBagURLs(urls, getMessageOrder()).then((playerDefinition: ?PlayerDefinition) => {
         setPlayer(playerDefinition);
+      });
+    } else if (params.has(FOXGLOVE_WEBSOCKET_URL_QUERY_KEY)) {
+      const websocketUrl = params.get(FOXGLOVE_WEBSOCKET_URL_QUERY_KEY) || DEFAULT_FOXGLOVE_WEBSOCKET_URL;
+      setPlayer({
+        player: new FoxgloveWebsocketPlayer(websocketUrl),
+        inputDescription: (
+          <>
+            Using Foxglove WebSocket at <code>{websocketUrl}</code>.
+          </>
+        ),
       });
     } else {
       const websocketUrl = params.get(ROSBRIDGE_WEBSOCKET_URL_QUERY_KEY) || "ws://localhost:9090";

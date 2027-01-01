@@ -7,6 +7,9 @@
 //  You may not use this file except in compliance with the License.
 
 import { hasLeadingMcapMagic, MCAP_MAGIC } from "webviz-core/src/mcap/constants";
+import { hasLeadingUlogMagic, ULOG_MAGIC } from "webviz-core/src/ulog/UlogReader";
+
+const SQLITE_MAGIC = "SQLite format 3";
 
 export type LocalFileSource = File | Blob | string;
 
@@ -64,4 +67,14 @@ export async function readLocalFileBytes(source: LocalFileSource, length?: numbe
 export async function fileHasMcapMagic(source: LocalFileSource): Promise<boolean> {
   const bytes = await readLocalFileBytes(source, MCAP_MAGIC.length);
   return hasLeadingMcapMagic(bytes);
+}
+
+export async function fileHasSqliteMagic(source: LocalFileSource): Promise<boolean> {
+  const bytes = await readLocalFileBytes(source, SQLITE_MAGIC.length);
+  return Buffer.from(bytes).toString("utf8") === SQLITE_MAGIC;
+}
+
+export async function fileHasUlogMagic(source: LocalFileSource): Promise<boolean> {
+  const bytes = await readLocalFileBytes(source, ULOG_MAGIC.length);
+  return hasLeadingUlogMagic(bytes);
 }

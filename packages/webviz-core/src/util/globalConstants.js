@@ -12,6 +12,8 @@ import { colors } from "webviz-core/src/util/sharedStyleConstants";
 export const REMOTE_BAG_URL_QUERY_KEY = "remote-bag-url";
 export const REMOTE_BAG_URL_2_QUERY_KEY = "remote-bag-url-2";
 export const ROSBRIDGE_WEBSOCKET_URL_QUERY_KEY = "rosbridge-websocket-url";
+export const FOXGLOVE_WEBSOCKET_URL_QUERY_KEY = "foxglove-websocket-url";
+export const DEFAULT_FOXGLOVE_WEBSOCKET_URL = "ws://localhost:8765";
 export const MEASURE_DATA_PROVIDERS_QUERY_KEY = "_measureDataProviders";
 export const DEMO_QUERY_KEY = "demo";
 export const DISABLE_WORKERS_QUERY_KEY = "no-workers";
