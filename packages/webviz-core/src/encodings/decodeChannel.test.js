@@ -17,6 +17,7 @@ import ParseMessagesDataProvider from "webviz-core/src/dataProviders/ParseMessag
 import RewriteBinaryDataProvider from "webviz-core/src/dataProviders/RewriteBinaryDataProvider";
 import { decodeCdr } from "webviz-core/src/encodings/cdr";
 import McapReader from "webviz-core/src/mcap/McapReader";
+import sendNotification from "webviz-core/src/util/sendNotification";
 
 const dummyExtensionPoint = {
   progressCallback() {},
@@ -28,6 +29,9 @@ const CDR = `${__dirname}/../../public/fixtures/example-ros2-cdr.mcap`;
 const IDL = `${__dirname}/../../public/fixtures/example-ros2-idl.mcap`;
 const JSON_FILE = `${__dirname}/../../public/fixtures/example-json.mcap`;
 const PROTO = `${__dirname}/../../public/fixtures/example-protobuf.mcap`;
+const FLATBUFFER = `${__dirname}/../../public/fixtures/example-flatbuffer.mcap`;
+const CAPNP = `${__dirname}/../../public/fixtures/example-capnproto.mcap`;
+const CAPNP_INTERFACE = `${__dirname}/../../public/fixtures/example-capnproto-interface.mcap`;
 
 function pipelineFor(file: string) {
   return new ParseMessagesDataProvider(
@@ -137,6 +141,72 @@ describe("encoding decoders", () => {
       label: "proto-2",
     });
     expect(messages.parsedMessages && messages.parsedMessages[2].message.x).toBeCloseTo(3);
+    await provider.close();
+  });
+
+  it("parses FlatBuffers messages through the message pipeline", async () => {
+    const provider = pipelineFor(FLATBUFFER);
+    const result = await provider.initialize(dummyExtensionPoint);
+    expect(result.topics[0]).toMatchObject({
+      name: "/flatbuffer_status",
+      decoded: true,
+      messageEncoding: "flatbuffer",
+      schemaEncoding: "flatbuffer",
+    });
+    const messages = await provider.getMessages(result.start, result.end, {
+      parsedMessages: ["/flatbuffer_status"],
+      bobjects: [],
+    });
+    expect(messages.parsedMessages && messages.parsedMessages[2].message).toMatchObject({
+      ok: true,
+      count: 2,
+      label: "flatbuffer-2",
+    });
+    expect(messages.parsedMessages && messages.parsedMessages[2].message.x).toBeCloseTo(3);
+    await provider.close();
+  });
+
+  it("parses Cap'n Proto messages through the message pipeline", async () => {
+    const provider = pipelineFor(CAPNP);
+    const result = await provider.initialize(dummyExtensionPoint);
+    expect(result.topics[0]).toMatchObject({
+      name: "/capnproto_status",
+      decoded: true,
+      messageEncoding: "capnproto",
+      schemaEncoding: "capnproto",
+    });
+    const messages = await provider.getMessages(result.start, result.end, {
+      parsedMessages: ["/capnproto_status"],
+      bobjects: [],
+    });
+    expect(messages.parsedMessages && messages.parsedMessages[2].message).toMatchObject({
+      ok: true,
+      count: 2,
+      label: "capnproto-2",
+    });
+    expect(messages.parsedMessages && messages.parsedMessages[2].message.x).toBeCloseTo(3);
+    await provider.close();
+  });
+
+  it("keeps an MCAP open when a Cap'n Proto channel cannot be loaded", async () => {
+    const provider = new McapDataProvider({ mcapPath: { type: "file", file: CAPNP_INTERFACE } }, []);
+    const result = await provider.initialize(dummyExtensionPoint);
+    expect(result.topics[0]).toMatchObject({
+      name: "/capnproto_interface",
+      decoded: false,
+      messageEncoding: "capnproto",
+    });
+    const messages = await provider.getMessages(result.start, result.end, {
+      rosBinaryMessages: ["/capnproto_interface"],
+    });
+    expect(messages.rosBinaryMessages).toEqual([]);
+    expect(sendNotification).toHaveBeenCalledWith(
+      "Cannot load MCAP channel",
+      expect.stringContaining("interface field"),
+      "user",
+      "error"
+    );
+    sendNotification.expectCalledDuringTest();
     await provider.close();
   });
 

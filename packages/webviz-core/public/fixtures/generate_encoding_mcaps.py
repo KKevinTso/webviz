@@ -201,11 +201,160 @@ def _varint(value: int) -> bytes:
     return bytes(out)
 
 
+FLATBUFFER_SCHEMA = """
+namespace example;
+table Status {
+  ok:bool;
+  count:int;
+  label:string;
+  x:double;
+}
+root_type Status;
+"""
+
+CAPNP_SCHEMA = """
+@0xdbb9ad1f14bf0b36;
+struct Status {
+  ok @0 :Bool;
+  count @1 :Int32;
+  label @2 :Text;
+  x @3 :Float64;
+}
+"""
+
+CAPNP_INTERFACE_SCHEMA = """
+@0xa1b2c3d4e5f60718;
+interface Worker {
+  ping @0 ();
+}
+struct HasInterface {
+  worker @0 :Worker;
+}
+"""
+
+
+def write_flatbuffer():
+    path = os.path.join(HERE, "example-flatbuffer.mcap")
+    with tempfile.TemporaryDirectory() as tmp:
+        schema_path = os.path.join(tmp, "status.fbs")
+        with open(schema_path, "w", encoding="utf-8") as handle:
+            handle.write(FLATBUFFER_SCHEMA)
+        subprocess.check_call(["flatc", "--schema", "-b", "-o", tmp, schema_path])
+        with open(os.path.join(tmp, "status.bfbs"), "rb") as handle:
+            schema = handle.read()
+        with open(path, "wb") as out:
+            writer = Writer(out)
+            writer.start(profile="", library="webviz-slice4-flatbuffer")
+            schema_id = writer.register_schema(name="example.Status", encoding="flatbuffer", data=schema)
+            channel_id = writer.register_channel(
+                topic="/flatbuffer_status", message_encoding="flatbuffer", schema_id=schema_id
+            )
+            for i in range(10):
+                json_path = os.path.join(tmp, f"status-{i}.json")
+                with open(json_path, "w", encoding="utf-8") as handle:
+                    json.dump(
+                        {"ok": i % 2 == 0, "count": i, "label": f"flatbuffer-{i}", "x": i * 1.5},
+                        handle,
+                    )
+                subprocess.check_call(["flatc", "-b", "-o", tmp, schema_path, json_path])
+                with open(os.path.join(tmp, f"status-{i}.bin"), "rb") as handle:
+                    payload = handle.read()
+                writer.add_message(
+                    channel_id=channel_id,
+                    log_time=START_NS + i * 100_000_000,
+                    data=payload,
+                    publish_time=START_NS + i * 100_000_000,
+                    sequence=i,
+                )
+            writer.finish()
+    print(f"wrote {path}")
+
+
+def _capnp_schema_and_name(tmp, schema_text, filename):
+    schema_path = os.path.join(tmp, filename)
+    with open(schema_path, "w", encoding="utf-8") as handle:
+        handle.write(schema_text)
+    request_path = os.path.join(tmp, f"{filename}.bin")
+    with open(request_path, "wb") as handle:
+        subprocess.check_call(
+            ["capnp", "compile", "-o", "-", f"--src-prefix={tmp}", schema_path],
+            stdout=handle,
+        )
+    decoded = subprocess.check_output(
+        ["capnp", "decode", "/usr/include/capnp/schema.capnp", "CodeGeneratorRequest"],
+        stdin=open(request_path, "rb"),
+        text=True,
+    )
+    display_name = None
+    for line in decoded.splitlines():
+        if "displayName =" in line and ":" in line:
+            display_name = line.split("=", 1)[1].strip().strip(",").strip('"')
+    if not display_name:
+        raise RuntimeError(f"could not find a root displayName in {filename}")
+    with open(request_path, "rb") as handle:
+        return schema_path, handle.read(), display_name
+
+
+def write_capnproto():
+    path = os.path.join(HERE, "example-capnproto.mcap")
+    with tempfile.TemporaryDirectory() as tmp:
+        schema_path, schema, display_name = _capnp_schema_and_name(tmp, CAPNP_SCHEMA, "status.capnp")
+        with open(path, "wb") as out:
+            writer = Writer(out)
+            writer.start(profile="", library="webviz-slice4-capnproto")
+            schema_id = writer.register_schema(name=display_name, encoding="capnproto", data=schema)
+            channel_id = writer.register_channel(
+                topic="/capnproto_status", message_encoding="capnproto", schema_id=schema_id
+            )
+            for i in range(10):
+                text = f'(ok = {"true" if i % 2 == 0 else "false"}, count = {i}, label = "capnproto-{i}", x = {i * 1.5})'
+                payload = subprocess.check_output(
+                    ["capnp", "convert", "text:binary", schema_path, "Status"],
+                    input=text.encode("utf-8"),
+                )
+                writer.add_message(
+                    channel_id=channel_id,
+                    log_time=START_NS + i * 100_000_000,
+                    data=payload,
+                    publish_time=START_NS + i * 100_000_000,
+                    sequence=i,
+                )
+            writer.finish()
+    print(f"wrote {path} schema {display_name}")
+
+
+def write_capnproto_unloadable():
+    path = os.path.join(HERE, "example-capnproto-interface.mcap")
+    with tempfile.TemporaryDirectory() as tmp:
+        _schema_path, schema, display_name = _capnp_schema_and_name(tmp, CAPNP_INTERFACE_SCHEMA, "iface.capnp")
+        # A minimal unpacked empty struct message is enough; the channel must fail before decode.
+        payload = b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+        with open(path, "wb") as out:
+            writer = Writer(out)
+            writer.start(profile="", library="webviz-slice4-capnproto-interface")
+            schema_id = writer.register_schema(name=display_name, encoding="capnproto", data=schema)
+            channel_id = writer.register_channel(
+                topic="/capnproto_interface", message_encoding="capnproto", schema_id=schema_id
+            )
+            writer.add_message(
+                channel_id=channel_id,
+                log_time=START_NS,
+                data=payload,
+                publish_time=START_NS,
+                sequence=0,
+            )
+            writer.finish()
+    print(f"wrote {path} schema {display_name}")
+
+
 def main():
     write_ros2_cdr()
     write_ros2_idl()
     write_json()
     write_protobuf()
+    write_flatbuffer()
+    write_capnproto()
+    write_capnproto_unloadable()
 
 
 if __name__ == "__main__":

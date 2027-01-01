@@ -61,8 +61,8 @@ export function isDecodedRos1Channel(channel: Channel, schema: ?Schema): boolean
 }
 
 // Read a local or remote MCAP file. ROS 1 payloads stay as ROS 1 binary. CDR, JSON,
-// and protobuf payloads are decoded and rewritten as ROS 1 binary for the existing
-// RewriteBinary / ParseMessages pipeline. Unsupported encodings stay listed.
+// protobuf, FlatBuffers, and Cap'n Proto payloads are decoded and rewritten as ROS 1
+// binary for the existing RewriteBinary / ParseMessages pipeline. Unsupported encodings stay listed.
 export default class McapDataProvider implements DataProvider {
   _options: Options;
   _reader: ?McapReader;
@@ -136,6 +136,7 @@ export default class McapDataProvider implements DataProvider {
     const messageDefinitionsByTopic = {};
     const messageDefinitionMd5SumByTopic = {};
     const undecodedTopics = [];
+    const loadErrors = [];
 
     for (const channel of channels) {
       this._channelTopicById.set(channel.id, channel.topic);
@@ -179,15 +180,24 @@ export default class McapDataProvider implements DataProvider {
         }
       } else {
         undecodedTopics.push(channel.topic);
+        if (decoder.loadError) {
+          loadErrors.push(`${channel.topic}: ${decoder.loadError}`);
+        }
         // Keep a parseable placeholder so the existing ROS 1 pipeline can initialize.
         messageDefinitionsByTopic[channel.topic] = UNDECODED_DEFINITION;
       }
     }
 
-    if (undecodedTopics.length > 0) {
+    if (loadErrors.length > 0) {
+      sendNotification("Cannot load MCAP channel", loadErrors.join("\n"), "user", "error");
+    }
+    const undecodedWithoutReason = undecodedTopics.filter(
+      (topic) => !loadErrors.some((entry) => entry.startsWith(`${topic}:`))
+    );
+    if (undecodedWithoutReason.length > 0) {
       sendNotification(
         "Some MCAP channels are not decoded yet",
-        `These channels use encodings that are not decoded yet: ${undecodedTopics.join(", ")}`,
+        `These channels use encodings that are not decoded yet: ${undecodedWithoutReason.join(", ")}`,
         "user",
         "warn"
       );
@@ -231,6 +241,7 @@ export default class McapDataProvider implements DataProvider {
     });
 
     const messages: Message[] = [];
+    const decodeErrors = [];
     for (const raw of rawMessages) {
       const topic = this._channelTopicById.get(raw.channelId);
       if (!topic || !this._decodedTopics.has(topic)) {
@@ -240,11 +251,18 @@ export default class McapDataProvider implements DataProvider {
       if (!decoder || !decoder.decoded) {
         continue;
       }
-      messages.push({
-        topic,
-        receiveTime: logTimeToRosTime(raw.logTime),
-        message: decoder.decodeToRos1(raw.data),
-      });
+      try {
+        messages.push({
+          topic,
+          receiveTime: logTimeToRosTime(raw.logTime),
+          message: decoder.decodeToRos1(raw.data),
+        });
+      } catch (error) {
+        decodeErrors.push(`${topic}: ${error.message || String(error)}`);
+      }
+    }
+    if (decodeErrors.length > 0) {
+      sendNotification("MCAP message decode error", decodeErrors[0], "user", "warn");
     }
     messages.sort((a, b) => TimeUtil.compare(a.receiveTime, b.receiveTime));
     return { rosBinaryMessages: messages, parsedMessages: undefined, bobjects: undefined };

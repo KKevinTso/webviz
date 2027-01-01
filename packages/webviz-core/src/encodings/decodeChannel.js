@@ -8,7 +8,9 @@
 
 import { MessageWriter, parseMessageDefinition } from "rosbag";
 
+import { capnpSchemaToMsgDefinition, decodeCapnp } from "webviz-core/src/encodings/capnproto";
 import { decodeCdr } from "webviz-core/src/encodings/cdr";
+import { decodeFlatbuffer, flatbufferSchemaToMsgDefinition } from "webviz-core/src/encodings/flatbuffer";
 import { decodeJsonMessage, jsonSchemaToMsgDefinition } from "webviz-core/src/encodings/json";
 import { decodeProtobuf, protobufSchemaToMsgDefinition } from "webviz-core/src/encodings/protobuf";
 import { ros2idlToMsgDefinition } from "webviz-core/src/encodings/ros2idl";
@@ -20,7 +22,18 @@ export type ChannelDecoder = {|
   definition: string,
   datatype: string,
   decodeToRos1: (payload: Uint8Array) => ArrayBuffer,
+  loadError?: string,
 |};
+
+function undecoded(datatype: string, loadError?: string): ChannelDecoder {
+  return {
+    decoded: false,
+    definition: "byte dummy\n",
+    datatype,
+    decodeToRos1: () => new ArrayBuffer(0),
+    loadError,
+  };
+}
 
 function payloadToArrayBuffer(data: Uint8Array): ArrayBuffer {
   return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
@@ -103,19 +116,46 @@ export function createChannelDecoder(channel: Channel, schema: ?Schema, samplePa
           serializeWithDefinition(definition, decodeProtobuf(payload, schema.name, schema.data)),
       };
     }
+
+    if (
+      channel.messageEncoding === "flatbuffer" &&
+      schema &&
+      schema.encoding === "flatbuffer" &&
+      schema.data.byteLength > 0
+    ) {
+      const definition = flatbufferSchemaToMsgDefinition(schema.name, schema.data);
+      parseMessageDefinition(definition);
+      return {
+        decoded: true,
+        definition,
+        datatype: schema.name,
+        decodeToRos1: (payload) =>
+          serializeWithDefinition(definition, decodeFlatbuffer(payload, schema.name, schema.data)),
+      };
+    }
+
+    if (
+      channel.messageEncoding === "capnproto" &&
+      schema &&
+      schema.encoding === "capnproto" &&
+      schema.data.byteLength > 0
+    ) {
+      const definition = capnpSchemaToMsgDefinition(schema.name, schema.data);
+      parseMessageDefinition(definition);
+      return {
+        decoded: true,
+        definition,
+        datatype: schema.name,
+        decodeToRos1: (payload) => serializeWithDefinition(definition, decodeCapnp(payload, schema.name, schema.data)),
+      };
+    }
   } catch (error) {
-    return {
-      decoded: false,
-      definition: "byte dummy\n",
-      datatype,
-      decodeToRos1: () => new ArrayBuffer(0),
-    };
+    const loadError =
+      channel.messageEncoding === "capnproto" || channel.messageEncoding === "flatbuffer"
+        ? error.message || String(error)
+        : undefined;
+    return undecoded(datatype, loadError);
   }
 
-  return {
-    decoded: false,
-    definition: "byte dummy\n",
-    datatype,
-    decodeToRos1: () => new ArrayBuffer(0),
-  };
+  return undecoded(datatype);
 }
