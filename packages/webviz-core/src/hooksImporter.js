@@ -24,6 +24,7 @@ export function panelsByCategory() {
   const GlobalVariableDropdown = require("webviz-core/src/panels/GlobalVariableDropdown").default;
   const Gauge = require("webviz-core/src/panels/Gauge").default;
   const ImageViewPanel = require("webviz-core/src/panels/ImageView").default;
+  const Indicator = require("webviz-core/src/panels/Indicator").default;
   const Internals = require("webviz-core/src/panels/Internals").default;
   const LogPanel = require("webviz-core/src/panels/Log").default;
   const MapPanel = require("webviz-core/src/panels/Map").default;
@@ -60,7 +61,7 @@ export function panelsByCategory() {
     { title: "Data Source Info", component: SourceInfo },
     { title: "Diagnostics", component: DiagnosticSummary },
     { title: "Gauge", component: Gauge },
-    { title: "Indicator", notYetAvailable: true },
+    { title: "Indicator", component: Indicator },
     { title: "Markdown", notYetAvailable: true },
     { title: "Parameters", notYetAvailable: true },
     { title: "Publish", component: Publish },
