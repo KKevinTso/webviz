@@ -41,6 +41,7 @@ export type Fixture = {|
   activeData?: $Shape<PlayerStateActiveData>,
   getParameters?: ($ReadOnlyArray<string>) => void,
   setParameters?: ($ReadOnlyArray<any>) => void,
+  publish?: (any) => void,
   progress?: Progress,
   datatypes?: RosDatatypes,
   globalVariables?: GlobalVariables,
@@ -187,6 +188,7 @@ export default class PanelSetup extends React.PureComponent<Props, State> {
       progress,
       getParameters,
       setParameters,
+      publish,
     } = this.props.fixture;
     let dTypes = datatypes;
     if (!dTypes) {
@@ -221,6 +223,7 @@ export default class PanelSetup extends React.PureComponent<Props, State> {
           progress={progress}
           getParameters={getParameters}
           setParameters={setParameters}
+          publish={publish}
           store={this.state.store}>
           {this.props.children}
         </MockMessagePipelineProvider>

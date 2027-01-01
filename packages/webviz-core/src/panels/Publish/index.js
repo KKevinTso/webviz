@@ -1,303 +1,343 @@
 // @flow
 //
-//  Copyright (c) 2019-present, Cruise LLC
+//  Copyright (c) 2027-present, Cruise LLC
 //
 //  This source code is licensed under the Apache License, Version 2.0,
 //  found in the LICENSE file in the root directory of this source tree.
 //  You may not use this file except in compliance with the License.
-import CheckboxBlankOutlineIcon from "@mdi/svg/svg/checkbox-blank-outline.svg";
-import CheckboxMarkedIcon from "@mdi/svg/svg/checkbox-marked.svg";
-import * as React from "react";
+
+import React, { useCallback, useMemo, useRef } from "react";
 import { hot } from "react-hot-loader/root";
 import styled from "styled-components";
 
-import buildSampleMessage from "./buildSampleMessage";
-import { PanelToolbarInput, PanelToolbarLabel } from "webviz-core/shared/panelToolbarStyles";
+import { COMMON_ROS_SCHEMA_NAMES } from "./commonRosSchemas";
+import helpContent from "./index.help.md";
+import { DEFAULT_PUBLISH_CONFIG, mergePublishConfig, parsePublishJson, type PublishConfig } from "./publishConfig";
+import { jsonTemplateForSchema, schemasShareTemplate } from "./publishTemplate";
 import Autocomplete from "webviz-core/src/components/Autocomplete";
 import Button from "webviz-core/src/components/Button";
-import Flex from "webviz-core/src/components/Flex";
-import Item from "webviz-core/src/components/Menu/Item";
 import Panel from "webviz-core/src/components/Panel";
 import PanelToolbar from "webviz-core/src/components/PanelToolbar";
 import Publisher from "webviz-core/src/components/Publisher";
+import useDataSourceInfo from "webviz-core/src/PanelAPI/useDataSourceInfo";
 import { PlayerCapabilities, type Topic } from "webviz-core/src/players/types";
-import colors from "webviz-core/src/styles/colors.module.scss";
-import type { RosDatatypes } from "webviz-core/src/types/RosDatatypes";
 
-type Config = {|
-  topicName: string,
-  datatype: string,
-  buttonText: string,
-  buttonTooltip: string,
-  buttonColor: string,
-  advancedView: boolean,
-  value: string,
+type Props = {|
+  config: PublishConfig,
+  saveConfig: ($Shape<PublishConfig>) => void,
 |};
 
-type Props = {
-  config: Config,
-  saveConfig: ($Shape<Config>) => void,
-
-  // player state
-  capabilities: string[],
-  topics: Topic[],
-  datatypes: RosDatatypes,
-};
-
-type PanelState = {|
-  cachedProps: $Shape<Props>,
-  datatypeNames: string[],
-  parsedObject: ?any,
-  error: ?string,
-|};
-
-const STextArea = styled.textarea`
-  width: 100%;
-  height: 100%;
-  resize: none;
-`;
-
-const STextAreaContainer = styled.div`
-  flex-grow: 1;
-  padding: 12px 0;
-`;
-
-const SErrorText = styled.div`
+const SPanel = styled.div`
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+`;
+
+const SRoot = styled.div`
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+`;
+
+const SSettings = styled.div`
+  width: 240px;
+  flex: 0 0 240px;
+  overflow: auto;
+  background: #1b1b1b;
+  border-right: 1px solid #333;
+  padding: 8px;
+  font-size: 12px;
+  color: #ddd;
+`;
+
+const SLabel = styled.label`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+
+  input,
+  textarea {
+    background: #111;
+    color: #eee;
+    border: 1px solid #444;
+    padding: 4px 6px;
+  }
+`;
+
+const SCheckbox = styled.label`
   display: flex;
   align-items: center;
-  padding: 4px;
-  color: ${colors.red};
+  gap: 6px;
+  margin-bottom: 10px;
 `;
 
-const SSpan = styled.span`
-  opacity: 0.8;
+const SMain = styled.div`
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #141414;
+  padding: 10px;
+  gap: 8px;
 `;
+
 const SRow = styled.div`
   display: flex;
-  line-height: 24px;
+  align-items: center;
+  gap: 8px;
   flex-shrink: 0;
+  font-size: 12px;
+  color: #ddd;
+`;
+
+const SEditor = styled.textarea`
+  flex: 1 1 auto;
+  min-height: 80px;
+  width: 100%;
+  resize: none;
+  background: #111;
+  color: #eee;
+  border: 1px solid #444;
+  padding: 8px;
+  font-family: monospace;
+  font-size: 12px;
+`;
+
+const SError = styled.div`
+  color: #f88;
+  font-size: 12px;
+`;
+
+const SStatus = styled.div`
+  color: #bbb;
+  font-size: 12px;
+`;
+
+const SButtonRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: ${(props) => (props.centered ? "center" : "flex-end")};
+  gap: 8px;
+  flex: ${(props) => (props.centered ? "1 1 auto" : "0 0 auto")};
 `;
 
 function getTopicName(topic: Topic): string {
   return topic.name;
 }
 
-function parseInput(value: string): $Shape<PanelState> {
-  let parsedObject;
-  let error = null;
-  try {
-    const parsedAny = JSON.parse(value);
-    if (Array.isArray(parsedAny)) {
-      error = "Message content must be an object, not an array";
-    } else if (parsedAny === null) {
-      error = "Message content must be an object, not null";
-    } else if (typeof parsedAny !== "object") {
-      error = `Message content must be an object, not ‘${typeof parsedAny}’`;
-    } else {
-      parsedObject = parsedAny;
+function PublishPanel({ config: rawConfig, saveConfig }: Props) {
+  const config = mergePublishConfig(rawConfig);
+  const { topics, datatypes, capabilities } = useDataSourceInfo();
+  const publisher = useRef<?Publisher>(null);
+  const canPublish = capabilities.includes(PlayerCapabilities.advertise);
+  const { parsedObject, error } = parsePublishJson(config.value);
+  const schemaNames = useMemo(() => {
+    const names = new Set([...COMMON_ROS_SCHEMA_NAMES, ...Object.keys(datatypes || {})]);
+    return Array.from(names).sort();
+  }, [datatypes]);
+
+  const applySchema = useCallback((datatype: string, keepValue: boolean) => {
+    const next: $Shape<PublishConfig> = { datatype };
+    if (!keepValue) {
+      next.value = jsonTemplateForSchema(datatype, datatypes);
     }
-  } catch (e) {
-    error = value ? e.message : "";
-  }
-  return { error, parsedObject };
+    saveConfig(next);
+  }, [datatypes, saveConfig]);
+
+  const onSelectTopic = useCallback((topicName: string, topic: ?Topic) => {
+    const matched = topic || topics.find((item) => item.name === topicName);
+    if (!matched) {
+      saveConfig({ topicName });
+      return;
+    }
+    const keepValue = schemasShareTemplate(config.datatype, matched.datatype) && !!config.value;
+    const next: $Shape<PublishConfig> = { topicName, datatype: matched.datatype };
+    if (!keepValue) {
+      next.value = jsonTemplateForSchema(matched.datatype, datatypes);
+    }
+    saveConfig(next);
+  }, [config.datatype, config.value, datatypes, saveConfig, topics]);
+
+  const publishMessage = useCallback(() => {
+    if (!canPublish || !config.topicName || !parsedObject || !publisher.current) {
+      return;
+    }
+    publisher.current.publish(parsedObject);
+  }, [canPublish, config.topicName, parsedObject]);
+
+  const onEditorKeyDown = useCallback((event: SyntheticKeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      publishMessage();
+    }
+  }, [publishMessage]);
+
+  const buttonDisabled = !canPublish || !config.topicName || !parsedObject;
+  const tooltip = canPublish ? config.buttonTooltip : "Connect to a data source that supports publishing";
+  const buttonStyle = canPublish && !buttonDisabled ? { backgroundColor: config.buttonColor } : {};
+
+  const topicAndSchema = (
+    <>
+      <SLabel>
+        Topic
+        <Autocomplete
+          placeholder="Choose a topic"
+          items={topics}
+          hasError={false}
+          onChange={(_event, topicName) => {
+            const matched = topics.find((item) => item.name === topicName);
+            if (matched) {
+              onSelectTopic(topicName, matched);
+            } else {
+              saveConfig({ topicName });
+            }
+          }}
+          onSelect={onSelectTopic}
+          selectedItem={{ name: config.topicName }}
+          getItemText={getTopicName}
+          getItemValue={getTopicName}
+          inputStyle={{ width: "100%" }}
+        />
+      </SLabel>
+      <SLabel>
+        Schema name
+        <Autocomplete
+          clearOnFocus
+          placeholder="Choose a schema"
+          items={schemaNames}
+          hasError={false}
+          onChange={(_event, datatype) => saveConfig({ datatype })}
+          onSelect={(datatype) => {
+            applySchema(datatype, schemasShareTemplate(config.datatype, datatype) && !!config.value);
+          }}
+          selectedItem={config.datatype}
+          inputStyle={{ width: "100%" }}
+        />
+      </SLabel>
+    </>
+  );
+
+  return (
+    <SPanel data-test="publish-panel">
+      {config.topicName && config.datatype ? (
+        <Publisher ref={publisher} name="Publish" topic={config.topicName} datatype={config.datatype} />
+      ) : null}
+      <PanelToolbar helpContent={helpContent} />
+      <SRoot>
+        <SSettings data-test="publish-settings">
+          <div>General</div>
+          <SCheckbox>
+            <input
+              data-test="publish-editing-mode"
+              type="checkbox"
+              checked={config.advancedView}
+              onChange={(event) => saveConfig({ advancedView: event.target.checked })}
+            />
+            Editing mode
+          </SCheckbox>
+          <SLabel>
+            Button title
+            <input
+              data-test="publish-button-title"
+              value={config.buttonText}
+              placeholder="Publish"
+              onChange={(event) => saveConfig({ buttonText: event.target.value })}
+            />
+          </SLabel>
+          <SLabel>
+            Button tooltip
+            <input
+              data-test="publish-button-tooltip"
+              value={config.buttonTooltip}
+              onChange={(event) => saveConfig({ buttonTooltip: event.target.value })}
+            />
+          </SLabel>
+          <SLabel>
+            Button color
+            <input
+              data-test="publish-button-color"
+              value={config.buttonColor}
+              placeholder="#00A871"
+              onChange={(event) => saveConfig({ buttonColor: event.target.value })}
+            />
+          </SLabel>
+          {topicAndSchema}
+        </SSettings>
+        <SMain>
+          {config.advancedView ? (
+            <>
+              <SRow>
+                <span>Topic</span>
+                <div data-test="publish-topic" style={{ flex: 1 }}>
+                  <Autocomplete
+                    placeholder="Choose a topic"
+                    items={topics}
+                    hasError={false}
+                    onChange={(_event, topicName) => {
+                      const matched = topics.find((item) => item.name === topicName);
+                      if (matched) {
+                        onSelectTopic(topicName, matched);
+                      } else {
+                        saveConfig({ topicName });
+                      }
+                    }}
+                    onSelect={onSelectTopic}
+                    selectedItem={{ name: config.topicName }}
+                    getItemText={getTopicName}
+                    getItemValue={getTopicName}
+                  />
+                </div>
+              </SRow>
+              <SRow>
+                <span>Schema name</span>
+                <div data-test="publish-schema" style={{ flex: 1 }}>
+                  <Autocomplete
+                    clearOnFocus
+                    placeholder="Choose a schema"
+                    items={schemaNames}
+                    hasError={false}
+                    onChange={(_event, datatype) => saveConfig({ datatype })}
+                    onSelect={(datatype) => {
+                      applySchema(datatype, schemasShareTemplate(config.datatype, datatype) && !!config.value);
+                    }}
+                    selectedItem={config.datatype}
+                  />
+                </div>
+              </SRow>
+              <SEditor
+                data-test="publish-editor"
+                placeholder="Enter message content as JSON"
+                value={config.value || ""}
+                onChange={(event) => saveConfig({ value: event.target.value })}
+                onKeyDown={onEditorKeyDown}
+              />
+              {error ? <SError data-test="publish-error">{error}</SError> : null}
+            </>
+          ) : null}
+          {!canPublish ? (
+            <SStatus data-test="publish-status">Requires a live connection that supports publishing.</SStatus>
+          ) : null}
+          <SButtonRow centered={!config.advancedView}>
+            <Button
+              dataTest="publish-button"
+              style={buttonStyle}
+              tooltip={tooltip}
+              disabled={buttonDisabled}
+              isPrimary={false}
+              onClick={publishMessage}>
+              {config.buttonText || "Publish"}
+            </Button>
+          </SButtonRow>
+        </SMain>
+      </SRoot>
+    </SPanel>
+  );
 }
 
-class Publish extends React.PureComponent<Props, PanelState> {
-  static panelType = "Publish";
-  static defaultConfig = {
-    topicName: "",
-    datatype: "",
-    buttonText: "Publish",
-    buttonTooltip: "",
-    buttonColor: "#00A871",
-    advancedView: true,
-    value: "",
-  };
+PublishPanel.panelType = "Publish";
+PublishPanel.defaultConfig = DEFAULT_PUBLISH_CONFIG;
 
-  _publisher = React.createRef<Publisher>();
-
-  state = {
-    cachedProps: {},
-    datatypeNames: [],
-    error: null,
-    parsedObject: undefined,
-  };
-
-  static getDerivedStateFromProps(props: Props, state: PanelState) {
-    const newState: $Shape<PanelState> = parseInput(props.config.value);
-    let changed = false;
-
-    if (props !== state.cachedProps) {
-      newState.cachedProps = props;
-      changed = true;
-    }
-
-    if (props.datatypes !== state.cachedProps.datatypes) {
-      newState.datatypeNames = Object.keys(props.datatypes).sort();
-      changed = true;
-    }
-
-    // when the selected datatype changes, replace the textarea contents with a sample message of the correct shape
-    // Make sure not to build a sample message on first load, though -- we don't want to overwrite
-    // the user's message just because state.cachedProps.config hasn't been initialized.
-    if (
-      props.config.datatype &&
-      state.cachedProps?.config?.datatype != null &&
-      props.config.datatype !== state.cachedProps?.config?.datatype &&
-      props.datatypes[props.config.datatype] != null
-    ) {
-      const sampleMessage = buildSampleMessage(props.datatypes, props.config.datatype);
-      if (sampleMessage) {
-        const stringifiedSampleMessage = JSON.stringify(sampleMessage, null, 2);
-        props.saveConfig({ value: stringifiedSampleMessage });
-        changed = true;
-      }
-    }
-
-    return changed ? newState : null;
-  }
-
-  _onChangeTopic = (event, topicName: string) => {
-    this.props.saveConfig({ topicName });
-  };
-
-  // when a known topic is selected, also fill in its datatype
-  _onSelectTopic = (topicName: string, topic: Topic, autocomplete: Autocomplete) => {
-    this.props.saveConfig({ topicName, datatype: topic.datatype });
-    autocomplete.blur();
-  };
-
-  _onSelectDatatype = (datatype: string, value: any, autocomplete: Autocomplete) => {
-    this.props.saveConfig({ datatype });
-    autocomplete.blur();
-  };
-
-  _publish = () => {
-    const { topicName } = this.props.config;
-    const { parsedObject } = this.state;
-    if (topicName && parsedObject && this._publisher.current) {
-      this._publisher.current.publish(parsedObject);
-    } else {
-      throw new Error(`called _publish() when input was invalid`);
-    }
-  };
-
-  _onChange = (event: SyntheticInputEvent<HTMLTextAreaElement>) => {
-    this.props.saveConfig({ value: event.target.value });
-  };
-
-  _renderMenuContent() {
-    const { config, saveConfig } = this.props;
-
-    return (
-      <>
-        <Item
-          icon={config.advancedView ? <CheckboxMarkedIcon /> : <CheckboxBlankOutlineIcon />}
-          onClick={() => {
-            saveConfig({ advancedView: !config.advancedView });
-          }}>
-          <span>Advanced mode</span>
-        </Item>
-        <Item>
-          <PanelToolbarLabel>Button text</PanelToolbarLabel>
-          <PanelToolbarInput
-            type="text"
-            value={config.buttonText}
-            onChange={(event) => {
-              saveConfig({ buttonText: event.target.value });
-            }}
-            placeholder="Publish"
-          />
-        </Item>
-        <Item>
-          <PanelToolbarLabel>Button tooltip</PanelToolbarLabel>
-          <PanelToolbarInput
-            type="text"
-            value={config.buttonTooltip}
-            onChange={(event) => {
-              saveConfig({ buttonTooltip: event.target.value });
-            }}
-          />
-        </Item>
-        <Item>
-          <PanelToolbarLabel>Button color (rgba or hex)</PanelToolbarLabel>
-          <PanelToolbarInput
-            type="text"
-            value={config.buttonColor}
-            onChange={(event) => {
-              saveConfig({ buttonColor: event.target.value });
-            }}
-            placeholder="rgba(1,1,1,1) or #FFFFFF"
-          />
-        </Item>
-      </>
-    );
-  }
-
-  render() {
-    const {
-      capabilities,
-      topics,
-      config: { topicName, datatype, buttonText, buttonTooltip, buttonColor, advancedView, value },
-    } = this.props;
-
-    const { datatypeNames, parsedObject, error } = this.state;
-    const canPublish = capabilities.includes(PlayerCapabilities.advertise);
-    const buttonRowStyle = advancedView ? { flex: "0 0 auto" } : { flex: "0 0 auto", justifyContent: "center" };
-
-    return (
-      <Flex col style={{ height: "100%", padding: "12px" }}>
-        {topicName && datatype && (
-          <Publisher ref={this._publisher} name="Publish" topic={topicName} datatype={datatype} />
-        )}
-        <PanelToolbar floating menuContent={this._renderMenuContent()} />
-        {advancedView && (
-          <SRow>
-            <SSpan>Topic:</SSpan>
-            <Autocomplete
-              placeholder="Choose a topic"
-              items={topics}
-              hasError={false}
-              onChange={this._onChangeTopic}
-              onSelect={this._onSelectTopic}
-              selectedItem={{ name: topicName }}
-              getItemText={getTopicName}
-              getItemValue={getTopicName}
-            />
-          </SRow>
-        )}
-        {advancedView && (
-          <SRow>
-            <PanelToolbarLabel>Datatype:</PanelToolbarLabel>
-            <Autocomplete
-              clearOnFocus
-              placeholder="Choose a datatype"
-              items={datatypeNames}
-              onSelect={this._onSelectDatatype}
-              selectedItem={datatype}
-            />
-          </SRow>
-        )}
-        {advancedView && (
-          <STextAreaContainer>
-            <STextArea placeholder="Enter message content as JSON" value={value || ""} onChange={this._onChange} />
-          </STextAreaContainer>
-        )}
-        <Flex row style={buttonRowStyle}>
-          {error && <SErrorText>{error}</SErrorText>}
-          <Button
-            style={canPublish ? { backgroundColor: buttonColor } : {}}
-            tooltip={canPublish ? buttonTooltip : "Connect to ROS to publish data"}
-            disabled={!canPublish || !parsedObject}
-            primary={canPublish && !!parsedObject}
-            onClick={this._publish}>
-            {buttonText}
-          </Button>
-        </Flex>
-      </Flex>
-    );
-  }
-}
-
-export default hot(Panel<Config>(Publish));
+export default hot(Panel<PublishConfig>(PublishPanel));

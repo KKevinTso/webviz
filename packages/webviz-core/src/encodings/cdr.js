@@ -236,6 +236,235 @@ export function parseRosMsgDefinitions(text: string): RosMsgDefinition[] {
   return parseMessageDefinition(normalizeRos2MsgDefinition(text));
 }
 
+class CdrWriter {
+  _bytes: Uint8Array;
+  _view: DataView;
+  offset: number;
+  origin: number;
+  littleEndian: boolean;
+
+  constructor() {
+    this._bytes = new Uint8Array(256);
+    this._view = new DataView(this._bytes.buffer);
+    this.offset = 0;
+    this.origin = 0;
+    this.littleEndian = true;
+  }
+
+  _ensure(size: number) {
+    if (this.offset + size <= this._bytes.byteLength) {
+      return;
+    }
+    let nextSize = this._bytes.byteLength;
+    while (nextSize < this.offset + size) {
+      nextSize *= 2;
+    }
+    const next = new Uint8Array(nextSize);
+    next.set(this._bytes);
+    this._bytes = next;
+    this._view = new DataView(this._bytes.buffer);
+  }
+
+  align(size: number) {
+    const relative = this.offset - this.origin;
+    const aligned = (relative + size - 1) & ~(size - 1);
+    const next = this.origin + aligned;
+    this._ensure(next - this.offset);
+    this.offset = next;
+  }
+
+  writeUint8(value: number) {
+    this._ensure(1);
+    this._view.setUint8(this.offset, value);
+    this.offset += 1;
+  }
+
+  writeInt8(value: number) {
+    this._ensure(1);
+    this._view.setInt8(this.offset, value);
+    this.offset += 1;
+  }
+
+  writeUint16(value: number) {
+    this.align(2);
+    this._ensure(2);
+    this._view.setUint16(this.offset, value, this.littleEndian);
+    this.offset += 2;
+  }
+
+  writeInt16(value: number) {
+    this.align(2);
+    this._ensure(2);
+    this._view.setInt16(this.offset, value, this.littleEndian);
+    this.offset += 2;
+  }
+
+  writeUint32(value: number) {
+    this.align(4);
+    this._ensure(4);
+    this._view.setUint32(this.offset, value, this.littleEndian);
+    this.offset += 4;
+  }
+
+  writeInt32(value: number) {
+    this.align(4);
+    this._ensure(4);
+    this._view.setInt32(this.offset, value, this.littleEndian);
+    this.offset += 4;
+  }
+
+  writeFloat32(value: number) {
+    this.align(4);
+    this._ensure(4);
+    this._view.setFloat32(this.offset, value, this.littleEndian);
+    this.offset += 4;
+  }
+
+  writeFloat64(value: number) {
+    this.align(8);
+    this._ensure(8);
+    this._view.setFloat64(this.offset, value, this.littleEndian);
+    this.offset += 8;
+  }
+
+  writeUint64(value: number) {
+    this.align(8);
+    this._ensure(8);
+    // $FlowFixMe - Flow 0.110 cannot type BigInt
+    this._view.setBigUint64(this.offset, BigInt(value), this.littleEndian);
+    this.offset += 8;
+  }
+
+  writeInt64(value: number) {
+    this.align(8);
+    this._ensure(8);
+    // $FlowFixMe - Flow 0.110 cannot type BigInt
+    this._view.setBigInt64(this.offset, BigInt(value), this.littleEndian);
+    this.offset += 8;
+  }
+
+  writeBytes(bytes: Uint8Array) {
+    this._ensure(bytes.byteLength);
+    this._bytes.set(bytes, this.offset);
+    this.offset += bytes.byteLength;
+  }
+
+  toUint8Array(): Uint8Array {
+    return this._bytes.subarray(0, this.offset);
+  }
+}
+
+function encodePrimitive(writer: CdrWriter, type: string, value: any) {
+  switch (type) {
+    case "bool":
+      writer.writeUint8(value ? 1 : 0);
+      return;
+    case "int8":
+    case "byte":
+      writer.writeInt8(Number(value) || 0);
+      return;
+    case "uint8":
+    case "char":
+      writer.writeUint8(Number(value) || 0);
+      return;
+    case "int16":
+      writer.writeInt16(Number(value) || 0);
+      return;
+    case "uint16":
+      writer.writeUint16(Number(value) || 0);
+      return;
+    case "int32":
+      writer.writeInt32(Number(value) || 0);
+      return;
+    case "uint32":
+      writer.writeUint32(Number(value) || 0);
+      return;
+    case "int64":
+      writer.writeInt64(Number(value) || 0);
+      return;
+    case "uint64":
+      writer.writeUint64(Number(value) || 0);
+      return;
+    case "float32":
+      writer.writeFloat32(Number(value) || 0);
+      return;
+    case "float64":
+      writer.writeFloat64(Number(value) || 0);
+      return;
+    case "string":
+    case "wstring": {
+      const text = value == null ? "" : String(value);
+      const encoded = new TextEncoder().encode(text);
+      writer.writeUint32(encoded.byteLength + 1);
+      writer.writeBytes(encoded);
+      writer.writeUint8(0);
+      return;
+    }
+    case "time":
+    case "duration": {
+      const stamp = value && typeof value === "object" ? value : { sec: 0, nsec: 0 };
+      writer.writeUint32(Number(stamp.sec) || 0);
+      writer.writeUint32(Number(stamp.nsec != null ? stamp.nsec : stamp.nanosec) || 0);
+      return;
+    }
+    default:
+      throw new Error(`Unsupported CDR primitive ${type}`);
+  }
+}
+
+function encodeField(writer: CdrWriter, field: RosMsgField, value: any, definitions: RosMsgDefinition[]) {
+  if (field.isConstant) {
+    return;
+  }
+  const writeOne = (item: any) => {
+    if (!field.isComplex) {
+      encodePrimitive(writer, field.type, item);
+      return;
+    }
+    encodeMessage(writer, item || {}, findDefinition(definitions, field.type), definitions);
+  };
+  if (!field.isArray) {
+    writeOne(value);
+    return;
+  }
+  const items = Array.isArray(value) ? value : [];
+  if (field.arrayLength == null) {
+    writer.writeUint32(items.length);
+  }
+  const length = field.arrayLength == null ? items.length : field.arrayLength;
+  for (let i = 0; i < length; i++) {
+    writeOne(items[i]);
+  }
+}
+
+function encodeMessage(writer: CdrWriter, message: any, definition: RosMsgDefinition, definitions: RosMsgDefinition[]) {
+  let serializedFields = 0;
+  const source = message && typeof message === "object" ? message : {};
+  for (const field of definition.definitions) {
+    if (field.isConstant) {
+      continue;
+    }
+    serializedFields += 1;
+    encodeField(writer, field, source[field.name], definitions);
+  }
+  if (serializedFields === 0) {
+    writer.writeUint8(0);
+  }
+}
+
+export function encodeCdr(message: any, definitionText: string): Uint8Array {
+  const writer = new CdrWriter();
+  writer.writeUint8(0);
+  writer.writeUint8(1);
+  writer.writeUint8(0);
+  writer.writeUint8(0);
+  writer.origin = 4;
+  const definitions = parseRosMsgDefinitions(definitionText);
+  const root = definitions.find((definition) => !definition.name) || definitions[0];
+  encodeMessage(writer, message, root, definitions);
+  return writer.toUint8Array();
+}
+
 export function decodeCdr(bytes: Uint8Array, definitionText: string): any {
   if (bytes.byteLength < 4) {
     throw new Error("CDR message is missing the encapsulation header");
