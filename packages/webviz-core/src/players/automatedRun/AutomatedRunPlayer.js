@@ -393,6 +393,10 @@ export default class AutomatedRunPlayer implements Player {
     throw new Error(`Unsupported in AutomatedRunPlayer`);
   }
 
+  getParameters(_parameterNames: $ReadOnlyArray<string>) {}
+
+  setParameters(_parameters: $ReadOnlyArray<any>) {}
+
   close() {
     console.warn(`close: Unsupported in AutomatedRunPlayer`);
   }

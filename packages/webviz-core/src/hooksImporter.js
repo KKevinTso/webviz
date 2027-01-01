@@ -32,6 +32,7 @@ export function panelsByCategory() {
   const NodePlayground = require("webviz-core/src/panels/NodePlayground").default;
   const Note = require("webviz-core/src/panels/Note").default;
   const NumberOfRenders = require("webviz-core/src/panels/NumberOfRenders").default;
+  const Parameters = require("webviz-core/src/panels/Parameters").default;
   const PlaybackPerformance = require("webviz-core/src/panels/PlaybackPerformance").default;
   const Plot = require("webviz-core/src/panels/Plot").default;
   const Publish = require("webviz-core/src/panels/Publish").default;
@@ -64,7 +65,7 @@ export function panelsByCategory() {
     { title: "Gauge", component: Gauge },
     { title: "Indicator", component: Indicator },
     { title: "Markdown", component: Markdown },
-    { title: "Parameters", notYetAvailable: true },
+    { title: "Parameters", component: Parameters },
     { title: "Publish", component: Publish },
     { title: "Service Call", notYetAvailable: true },
     { title: "Table", component: Table },

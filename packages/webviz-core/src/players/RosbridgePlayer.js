@@ -358,4 +358,6 @@ export default class RosbridgePlayer implements Player {
   requestBackfill() {}
   setGlobalVariables() {}
   setMessageOrder() {}
+  getParameters(_parameterNames: $ReadOnlyArray<string>) {}
+  setParameters(_parameters: $ReadOnlyArray<any>) {}
 }

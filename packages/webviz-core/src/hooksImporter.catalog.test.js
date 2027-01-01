@@ -61,13 +61,14 @@ describe("panel catalog", () => {
       "Gauge",
       "Indicator",
       "Markdown",
+      "Parameters",
       "Publish",
       "Table",
       "Transform Tree",
       "Tab",
       "Variable Slider",
     ]);
-    expect(unavailable.map((item) => item.title)).toEqual(["Parameters", "Service Call", "Teleop", "Topic Graph"]);
+    expect(unavailable.map((item) => item.title)).toEqual(["Service Call", "Teleop", "Topic Graph"]);
     unavailable.forEach((item) => {
       expect(item.component).toBeUndefined();
     });
@@ -91,6 +92,7 @@ describe("panel catalog", () => {
     expect(catalog.panels.find((item) => item.title === "Gauge").component.panelType).toBe("Gauge");
     expect(catalog.panels.find((item) => item.title === "Indicator").component.panelType).toBe("Indicator");
     expect(catalog.panels.find((item) => item.title === "Markdown").component.panelType).toBe("Markdown");
+    expect(catalog.panels.find((item) => item.title === "Parameters").component.panelType).toBe("Parameters");
     expect(catalog.panels.find((item) => item.title === "Variable Slider").component.panelType).toBe(
       "GlobalVariableSliderPanel"
     );

@@ -106,6 +106,12 @@ export default class ExtensionPlayer implements Player {
   publish(request: PublishPayload) {
     this._player.publish(request);
   }
+  getParameters(parameterNames: $ReadOnlyArray<string>) {
+    this._player.getParameters(parameterNames);
+  }
+  setParameters(parameters: $ReadOnlyArray<any>) {
+    this._player.setParameters(parameters);
+  }
   startPlayback() {
     this._player.startPlayback();
   }

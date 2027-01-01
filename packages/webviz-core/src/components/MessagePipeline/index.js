@@ -57,6 +57,8 @@ export type MessagePipelineContext = {|
   setSubscriptions(id: string, subscriptionsForId: SubscribePayload[]): void,
   setPublishers(id: string, publishersForId: AdvertisePayload[]): void,
   publish(request: PublishPayload): void,
+  getParameters(parameterNames: $ReadOnlyArray<string>): void,
+  setParameters(parameters: $ReadOnlyArray<any>): void,
   startPlayback(): void,
   pausePlayback(): void,
   setPlaybackSpeed(speed: number): void,
@@ -246,6 +248,14 @@ export function MessagePipelineProvider({ children, player, globalVariables = {}
     setAllPublishers((p) => ({ ...p, [id]: publishersForId }));
   }, [setAllPublishers]);
   const publish = useCallback((request: PublishPayload) => (player ? player.publish(request) : undefined), [player]);
+  const getParameters = useCallback(
+    (parameterNames: $ReadOnlyArray<string>) => (player ? player.getParameters(parameterNames) : undefined),
+    [player]
+  );
+  const setParameters = useCallback(
+    (parameters: $ReadOnlyArray<any>) => (player ? player.setParameters(parameters) : undefined),
+    [player]
+  );
   const startPlayback = useCallback(() => (player ? player.startPlayback() : undefined), [player]);
   const pausePlayback = useCallback(() => (player ? player.pausePlayback() : undefined), [player]);
   const setPlaybackSpeed = useCallback((speed: number) => (player ? player.setPlaybackSpeed(speed) : undefined), [
@@ -290,6 +300,8 @@ export function MessagePipelineProvider({ children, player, globalVariables = {}
         setSubscriptions,
         setPublishers,
         publish,
+        getParameters,
+        setParameters,
         startPlayback,
         pausePlayback,
         setPlaybackSpeed,
@@ -319,6 +331,8 @@ export function MockMessagePipelineProvider(props: {|
   messages?: Message[],
   bobjects?: Message[],
   setSubscriptions?: (string, SubscribePayload[]) => void,
+  getParameters?: ($ReadOnlyArray<string>) => void,
+  setParameters?: ($ReadOnlyArray<any>) => void,
   noActiveData?: boolean,
   showInitializing?: boolean,
   activeData?: ?$Shape<PlayerStateActiveData>,
@@ -418,6 +432,8 @@ export function MockMessagePipelineProvider(props: {|
             setSubscriptions: props.setSubscriptions || setSubscriptions,
             setPublishers: (_, __) => {},
             publish: (_) => {},
+            getParameters: props.getParameters || ((_) => {}),
+            setParameters: props.setParameters || ((_) => {}),
             startPlayback: props.startPlayback || (() => {}),
             pausePlayback: props.pausePlayback || (() => {}),
             setPlaybackSpeed: (_) => {},

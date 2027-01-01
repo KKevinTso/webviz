@@ -647,6 +647,10 @@ export default class RandomAccessPlayer implements Player {
     console.warn("Publishing is not supported in RandomAccessPlayer");
   }
 
+  getParameters(_parameterNames: $ReadOnlyArray<string>) {}
+
+  setParameters(_parameters: $ReadOnlyArray<any>) {}
+
   close() {
     this._isPlaying = false;
     this._closed = true;

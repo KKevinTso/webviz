@@ -39,6 +39,8 @@ export type Fixture = {|
   topics: Topic[],
   capabilities?: string[],
   activeData?: $Shape<PlayerStateActiveData>,
+  getParameters?: ($ReadOnlyArray<string>) => void,
+  setParameters?: ($ReadOnlyArray<any>) => void,
   progress?: Progress,
   datatypes?: RosDatatypes,
   globalVariables?: GlobalVariables,
@@ -176,7 +178,16 @@ export default class PanelSetup extends React.PureComponent<Props, State> {
   }
 
   renderInner() {
-    const { frame = {}, topics, datatypes, capabilities, activeData, progress } = this.props.fixture;
+    const {
+      frame = {},
+      topics,
+      datatypes,
+      capabilities,
+      activeData,
+      progress,
+      getParameters,
+      setParameters,
+    } = this.props.fixture;
     let dTypes = datatypes;
     if (!dTypes) {
       const dummyDatatypes: RosDatatypes = {};
@@ -208,6 +219,8 @@ export default class PanelSetup extends React.PureComponent<Props, State> {
           bobjects={bobjects.length > 0 ? bobjects : undefined}
           activeData={activeData}
           progress={progress}
+          getParameters={getParameters}
+          setParameters={setParameters}
           store={this.state.store}>
           {this.props.children}
         </MockMessagePipelineProvider>

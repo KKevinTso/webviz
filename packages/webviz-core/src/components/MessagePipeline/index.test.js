@@ -49,6 +49,8 @@ describe("MessagePipelineProvider/MessagePipelineConsumer", () => {
           setSubscriptions: expect.any(Function),
           setPublishers: expect.any(Function),
           publish: expect.any(Function),
+          getParameters: expect.any(Function),
+          setParameters: expect.any(Function),
           startPlayback: expect.any(Function),
           pausePlayback: expect.any(Function),
           setPlaybackSpeed: expect.any(Function),
@@ -407,6 +409,8 @@ describe("MessagePipelineProvider/MessagePipelineConsumer", () => {
             context.setPlaybackSpeed(1);
             context.seekPlayback({ sec: 1, nsec: 0 });
             context.publish({ topic: "/foo", msg: {} });
+            context.getParameters([]);
+            context.setParameters([]);
             return null;
           }}
         </MessagePipelineConsumer>

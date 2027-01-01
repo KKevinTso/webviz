@@ -54,6 +54,14 @@ export interface Player {
   // PlayerCapabilities.advertise), publish a message.
   publish(request: PublishPayload): void;
 
+  // If the Player supports parameters (i.e. PlayerState#capabilities contains
+  // PlayerCapabilities.parameters), request parameter values. An empty name list
+  // asks for every currently set parameter.
+  getParameters(parameterNames: $ReadOnlyArray<string>): void;
+
+  // If the Player supports parameters, publish parameter updates back to the source.
+  setParameters(parameters: $ReadOnlyArray<Parameter>): void;
+
   // Basic playback controls.
   startPlayback(): void;
   pausePlayback(): void;
@@ -176,6 +184,12 @@ export type PlayerStateActiveData = {|
 
   // Optional recording-level metadata from the data source, keyed by record name.
   fileMetadata?: { [name: string]: { [key: string]: string } },
+
+  // Live parameters from a source that supports them. Absent on recorded files.
+  parameters?: $ReadOnlyArray<Parameter>,
+
+  // True after the first parameter list has been received from a live source.
+  parametersReady?: boolean,
 |};
 
 // Represents a ROS topic, though the actual data does not need to come from a ROS system.
@@ -301,6 +315,22 @@ export type AdvertisePayload = {|
 // The actual message to publish.
 export type PublishPayload = {| topic: string, msg: any |};
 
+// Parameter values follow the public Foxglove WebSocket ParameterValue shapes.
+export type ParameterPrimitive = boolean | number | string;
+export type ParameterValue =
+  | ParameterPrimitive
+  | $ReadOnlyArray<ParameterValue>
+  | { +[key: string]: ParameterValue }
+  | void;
+
+export type ParameterTypeName = "byte_array" | "float64" | "float64_array";
+
+export type Parameter = {|
+  name: string,
+  value: ParameterValue,
+  type?: ParameterTypeName,
+|};
+
 // Capabilities that are not shared by all players.
 export const PlayerCapabilities = {
   // Publishing messages. Need to be connected to some sort of live robotics system (e.g. ROS).
@@ -308,6 +338,12 @@ export const PlayerCapabilities = {
 
   // Setting speed to something that is not real time.
   setSpeed: "setSpeed",
+
+  // Reading and setting parameters on a live source that supports them.
+  parameters: "parameters",
+
+  // Subscribing to live parameter updates.
+  parametersSubscribe: "parametersSubscribe",
 };
 
 // A metrics collector is an interface passed into a `Player`, which will get called when certain
