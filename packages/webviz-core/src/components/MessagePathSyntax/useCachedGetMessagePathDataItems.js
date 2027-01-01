@@ -10,6 +10,8 @@ import { isEqual } from "lodash";
 import { useCallback, useMemo, useRef } from "react";
 
 import { type MessagePathFilter } from "./constants";
+import { evaluateFoxql } from "./evaluateFoxql";
+import { foxqlVariables } from "./parseFoxql";
 import { messagePathStructures } from "./messagePathsForDatatype";
 import type { MessagePathStructureItem, RosPath } from "webviz-core/src/components/MessagePathSyntax/constants";
 import { isTypicalFilterName } from "webviz-core/src/components/MessagePathSyntax/isTypicalFilterName";
@@ -115,14 +117,50 @@ function filterMatches(filter: MessagePathFilter, value: any) {
     }
   }
 
-  // Test equality using `==` so we can be forgiving for comparing booleans with integers,
-  // comparing numbers with strings, and so on.
-  // eslint-disable-next-line eqeqeq
-  return currentValue == filter.value;
+  const operator = filter.operator || "==";
+  if (operator === "==") {
+    // Test equality using `==` so we can be forgiving for comparing booleans with integers,
+    // comparing numbers with strings, and so on.
+    // eslint-disable-next-line eqeqeq
+    return currentValue == filter.value;
+  }
+  if (operator === "!=") {
+    // eslint-disable-next-line eqeqeq
+    return currentValue != filter.value;
+  }
+  if (typeof currentValue === "number" && typeof filter.value === "number") {
+    if (operator === "<") {
+      return currentValue < filter.value;
+    }
+    if (operator === "<=") {
+      return currentValue <= filter.value;
+    }
+    if (operator === ">") {
+      return currentValue > filter.value;
+    }
+    if (operator === ">=") {
+      return currentValue >= filter.value;
+    }
+  }
+  if (typeof currentValue === "string" && typeof filter.value === "string") {
+    if (operator === "<") {
+      return currentValue < filter.value;
+    }
+    if (operator === "<=") {
+      return currentValue <= filter.value;
+    }
+    if (operator === ">") {
+      return currentValue > filter.value;
+    }
+    if (operator === ">=") {
+      return currentValue >= filter.value;
+    }
+  }
+  return false;
 }
 
 export function fillInGlobalVariablesInPath(rosPath: RosPath, globalVariables: GlobalVariables): RosPath {
-  return {
+  const filled = {
     ...rosPath,
     messagePath: rosPath.messagePath.map((messagePathPart) => {
       if (messagePathPart.type === "slice") {
@@ -153,6 +191,14 @@ export function fillInGlobalVariablesInPath(rosPath: RosPath, globalVariables: G
       return messagePathPart;
     }),
   };
+  if (rosPath.foxql) {
+    const foxqlGlobals = {};
+    for (const variable of foxqlVariables(rosPath.foxql)) {
+      foxqlGlobals[variable.variableName] = globalVariables[variable.variableName];
+    }
+    filled.foxqlGlobals = foxqlGlobals;
+  }
+  return filled;
 }
 
 const TIME_NEXT_BY_NAME = Object.freeze({
@@ -175,6 +221,17 @@ export function getMessagePathDataItems(
   // We don't care about messages that don't match the topic we're looking for.
   if (!topic || message.topic !== filledInPath.topicName) {
     return;
+  }
+
+  if (filledInPath.foxql) {
+    if (filledInPath.foxqlIncomplete) {
+      return [];
+    }
+    const items = evaluateFoxql(filledInPath.foxql, message.message, filledInPath.foxqlGlobals || {});
+    return items.map((item) => ({
+      value: item.value,
+      path: item.path ? `${filledInPath.topicName}${item.path}` : filledInPath.topicName,
+    }));
   }
 
   // Apply top-level filters first. If a message matches all top-level filters, then this function
@@ -247,8 +304,11 @@ export function getMessagePathDataItems(
 
       // If the `pathItem` is a slice, iterate over all the relevant elements in the array.
       const arrayLength = getField(value, "length");
-      for (let i = startIdx; i <= Math.min(endIdx, arrayLength - 1); i++) {
-        const index = i >= 0 ? i : arrayLength + i;
+      const resolvedStart = startIdx < 0 ? arrayLength + startIdx : startIdx;
+      const resolvedEnd = endIdx === Infinity ? arrayLength - 1 : endIdx < 0 ? arrayLength + endIdx : endIdx;
+      const labelFromEnd = startIdx < 0 || (endIdx !== Infinity && endIdx < 0);
+      for (let index = Math.max(0, resolvedStart); index <= Math.min(resolvedEnd, arrayLength - 1); index++) {
+        const i = labelFromEnd ? index - arrayLength : index;
         const arrayElement = getIndex(value, index, bigInt);
         if (arrayElement == null) {
           continue;

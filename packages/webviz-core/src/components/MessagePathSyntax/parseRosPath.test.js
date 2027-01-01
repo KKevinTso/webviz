@@ -377,7 +377,12 @@ describe("parseRosPath", () => {
     expect(parseRosPath("/topic.no.2d.arrays[0][1]")).toBeUndefined();
     expect(parseRosPath("/topic.foo[].bar")).toBeUndefined();
     expect(parseRosPath("/topic.foo[bar]")).toBeUndefined();
-    expect(parseRosPath("/topic.foo{bar==}")).toBeUndefined();
-    expect(parseRosPath("/topic.foo{bar==baz}")).toBeUndefined();
+    expect(parseRosPath("/topic.foo{bar==}")).toMatchObject({
+      topicName: "/topic",
+      foxqlIncomplete: true,
+    });
+    expect(parseRosPath("/topic.foo{bar==baz}")).toMatchObject({
+      topicName: "/topic",
+    });
   });
 });

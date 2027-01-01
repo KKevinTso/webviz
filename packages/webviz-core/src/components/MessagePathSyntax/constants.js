@@ -30,10 +30,11 @@ export const rosPrimitives: RosPrimitive[] = Object.keys(RosPrimitives);
 export type MessagePathFilter = {|
   type: "filter",
   path: string[],
-  value: void | number | string | {| variableName: string, startLoc: number |},
+  value: void | number | string | boolean | null | {| variableName: string, startLoc: number |},
   nameLoc: number,
   valueLoc: number,
   repr: string, // the original string representation of the filter
+  operator?: string,
 |};
 
 // A parsed version of paths.
@@ -50,6 +51,12 @@ export type RosPath = {|
   topicName: string,
   messagePath: MessagePathPart[],
   modifier: ?string,
+  // Present when the expression uses the local FoxQL subset rather than only
+  // the historical message-path grammar.
+  foxql?: any,
+  foxqlIncomplete?: boolean,
+  topics?: string[],
+  foxqlGlobals?: { [string]: mixed },
 |};
 
 // "Structure items" are a more useful version of `datatypes`. They can be

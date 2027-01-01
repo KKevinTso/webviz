@@ -23,7 +23,15 @@ import {
   type BasePlotPath,
   isReferenceLinePlotPathType,
 } from "webviz-core/src/panels/Plot/internalTypes";
-import { derivative, applyToDataOrTooltips, mathFunctions } from "webviz-core/src/panels/Plot/transformPlotRange";
+import {
+  delta,
+  derivative,
+  integral,
+  timedelta,
+  timeSeriesFunctionName,
+  applyToDataOrTooltips,
+  mathFunctions,
+} from "webviz-core/src/panels/Plot/transformPlotRange";
 import { deepParse, isBobject } from "webviz-core/src/util/binaryObjects";
 import { format } from "webviz-core/src/util/formatTime";
 import { lightColor, lineColors } from "webviz-core/src/util/plotColors";
@@ -214,13 +222,15 @@ function getDatasetAndTooltipsFromMessagePlotPath(
     rangesOfPoints.push(rangePoints);
   }
 
-  if (path.value.endsWith(".@derivative")) {
+  const seriesFn = timeSeriesFunctionName(path.value);
+  if (seriesFn) {
     if (showLine) {
+      const applySeries = seriesFn === "delta" ? delta : seriesFn === "integral" ? integral : seriesFn === "timedelta" ? timedelta : derivative;
       const newRangesOfTooltips = [];
       const newRangesOfPoints = [];
       for (const [rangeIdx, rangePoints] of rangesOfPoints.entries()) {
         const rangeTooltips = rangesOfTooltips[rangeIdx];
-        const { points, tooltips } = derivative(rangePoints, rangeTooltips);
+        const { points, tooltips } = applySeries(rangePoints, rangeTooltips);
         newRangesOfTooltips.push(tooltips);
         newRangesOfPoints.push(points);
       }
