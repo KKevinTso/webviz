@@ -9,6 +9,18 @@
 // Magic bytes from the public MCAP spec: 0x89, 'M', 'C', 'A', 'P', 0x30, '\r', '\n'
 export const MCAP_MAGIC: Uint8Array = Uint8Array.from([0x89, 0x4d, 0x43, 0x41, 0x50, 0x30, 0x0d, 0x0a]);
 
+export function hasLeadingMcapMagic(bytes: Uint8Array): boolean {
+  if (bytes.length < MCAP_MAGIC.length) {
+    return false;
+  }
+  for (let i = 0; i < MCAP_MAGIC.length; i++) {
+    if (bytes[i] !== MCAP_MAGIC[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export const Opcode = {
   HEADER: 0x01,
   FOOTER: 0x02,

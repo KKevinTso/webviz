@@ -1,0 +1,248 @@
+// @flow
+//
+//  Copyright (c) 2021-present, Cruise LLC
+//
+//  This source code is licensed under the Apache License, Version 2.0,
+//  found in the LICENSE file in the root directory of this source tree.
+//  You may not use this file except in compliance with the License.
+
+import { TimeUtil, type Time } from "rosbag";
+
+import { readLocalFileBytes, type LocalFileSource } from "webviz-core/src/dataProviders/readLocalFileBytes";
+import type {
+  DataProvider,
+  DataProviderDescriptor,
+  ExtensionPoint,
+  GetMessagesResult,
+  GetMessagesTopics,
+  InitializationResult,
+} from "webviz-core/src/dataProviders/types";
+import McapReader from "webviz-core/src/mcap/McapReader";
+import type { Channel, Schema } from "webviz-core/src/mcap/records";
+import { compareUint64, type Uint64 } from "webviz-core/src/mcap/uint64";
+import type { Message, Topic } from "webviz-core/src/players/types";
+import sendNotification from "webviz-core/src/util/sendNotification";
+
+type McapPath = { type: "file", file: LocalFileSource };
+
+type Options = {| mcapPath: McapPath |};
+
+const UNDECODED_DEFINITION = "byte dummy\n";
+
+const NS_PER_SEC = 1000000000;
+
+export function logTimeToRosTime(logTime: Uint64): Time {
+  // $FlowFixMe - Flow 0.110 cannot type BigInt
+  const nanos = BigInt(logTime);
+  // $FlowFixMe - Flow 0.110 cannot type BigInt
+  const billion = BigInt(NS_PER_SEC);
+  // $FlowFixMe - Flow 0.110 cannot type BigInt
+  const sec = Number(nanos / billion);
+  // $FlowFixMe - Flow 0.110 cannot type BigInt
+  const nsec = Number(nanos % billion);
+  return { sec, nsec };
+}
+
+export function rosTimeToLogTime(time: Time): Uint64 {
+  // $FlowFixMe - Flow 0.110 cannot type BigInt
+  return (BigInt(time.sec) * BigInt(NS_PER_SEC) + BigInt(time.nsec)).toString();
+}
+
+function schemaText(schema: ?Schema): string {
+  if (!schema) {
+    return "";
+  }
+  if (typeof TextDecoder !== "undefined") {
+    return new TextDecoder("utf-8").decode(schema.data);
+  }
+  return Buffer.from(schema.data.buffer, schema.data.byteOffset, schema.data.byteLength).toString("utf8");
+}
+
+export function isDecodedRos1Channel(channel: Channel, schema: ?Schema): boolean {
+  return (
+    channel.messageEncoding === "ros1" &&
+    schema != null &&
+    schema.encoding === "ros1msg" &&
+    schema.data.byteLength > 0 &&
+    schema.name.length > 0
+  );
+}
+
+function payloadToArrayBuffer(data: Uint8Array): ArrayBuffer {
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+}
+
+// Read a local MCAP file and return ROS 1 binary messages for channels with
+// message_encoding=ros1 and schema_encoding=ros1msg. Other encodings stay listed
+// so the file can still open; their payloads are not decoded in this slice.
+export default class McapDataProvider implements DataProvider {
+  _options: Options;
+  _reader: ?McapReader;
+  _decodedTopics: Set<string>;
+  _channelTopicById: Map<number, string>;
+
+  constructor(options: Options, children: DataProviderDescriptor[]) {
+    if (children.length > 0) {
+      throw new Error("McapDataProvider cannot have children");
+    }
+    this._options = options;
+    this._decodedTopics = new Set();
+    this._channelTopicById = new Map();
+  }
+
+  async initialize(extensionPoint: ExtensionPoint): Promise<InitializationResult> {
+    let bytes;
+    try {
+      bytes = await readLocalFileBytes(this._options.mcapPath.file);
+    } catch (error) {
+      sendNotification("Cannot read MCAP file", error.stack || error.message, "user", "error");
+      return new Promise(() => {});
+    }
+
+    const reader = new McapReader(bytes);
+    try {
+      reader.open();
+    } catch (error) {
+      sendNotification(
+        "Cannot play invalid MCAP",
+        `An error was encountered while opening this MCAP file.\n\n${error.stack || error.message}`,
+        "user",
+        "error"
+      );
+      return new Promise(() => {});
+    }
+    this._reader = reader;
+
+    const schemasById = new Map(reader.getSchemas().map((schema) => [schema.id, schema]));
+    const channels = reader.getChannels();
+    const messages = reader.readMessages();
+    if (channels.length === 0 || messages.length === 0) {
+      sendNotification("Cannot play invalid MCAP", "MCAP is empty or has no messages.", "user", "error");
+      return new Promise(() => {});
+    }
+
+    const countsByChannel = new Map<number, number>();
+    let startLogTime = messages[0].logTime;
+    let endLogTime = messages[0].logTime;
+    for (const message of messages) {
+      countsByChannel.set(message.channelId, (countsByChannel.get(message.channelId) || 0) + 1);
+      if (compareUint64(message.logTime, startLogTime) < 0) {
+        startLogTime = message.logTime;
+      }
+      if (compareUint64(message.logTime, endLogTime) > 0) {
+        endLogTime = message.logTime;
+      }
+    }
+
+    const topicsByName: { [string]: Topic } = {};
+    const messageDefinitionsByTopic = {};
+    const messageDefinitionMd5SumByTopic = {};
+    const undecodedTopics = [];
+
+    for (const channel of channels) {
+      this._channelTopicById.set(channel.id, channel.topic);
+      const schema = channel.schemaId === 0 ? undefined : schemasById.get(channel.schemaId);
+      const decoded = isDecodedRos1Channel(channel, schema);
+      const existing = topicsByName[channel.topic];
+      const addedCount = countsByChannel.get(channel.id) || 0;
+      if (existing) {
+        existing.numMessages = (existing.numMessages || 0) + addedCount;
+        if (decoded) {
+          existing.decoded = true;
+          this._decodedTopics.add(channel.topic);
+          if (!messageDefinitionsByTopic[channel.topic] && schema) {
+            messageDefinitionsByTopic[channel.topic] = schemaText(schema);
+            if (channel.metadata.md5sum) {
+              messageDefinitionMd5SumByTopic[channel.topic] = channel.metadata.md5sum;
+            }
+          }
+        }
+        continue;
+      }
+
+      const datatype = schema?.name || channel.messageEncoding || "unknown";
+      topicsByName[channel.topic] = {
+        name: channel.topic,
+        datatype,
+        numMessages: addedCount,
+        messageEncoding: channel.messageEncoding,
+        schemaEncoding: schema?.encoding,
+        decoded,
+      };
+      if (decoded && schema) {
+        this._decodedTopics.add(channel.topic);
+        messageDefinitionsByTopic[channel.topic] = schemaText(schema);
+        if (channel.metadata.md5sum) {
+          messageDefinitionMd5SumByTopic[channel.topic] = channel.metadata.md5sum;
+        }
+      } else {
+        undecodedTopics.push(channel.topic);
+        // Keep a parseable placeholder so the existing ROS 1 pipeline can initialize.
+        messageDefinitionsByTopic[channel.topic] = UNDECODED_DEFINITION;
+      }
+    }
+
+    if (undecodedTopics.length > 0) {
+      sendNotification(
+        "Some MCAP channels are not decoded yet",
+        `These channels use encodings that are not decoded yet: ${undecodedTopics.join(", ")}`,
+        "user",
+        "warn"
+      );
+    }
+
+    const topics = Object.keys(topicsByName)
+      .sort()
+      .map((name) => topicsByName[name]);
+
+    extensionPoint.progressCallback({ fullyLoadedFractionRanges: [{ start: 0, end: 1 }] });
+
+    return {
+      start: logTimeToRosTime(startLogTime),
+      end: logTimeToRosTime(endLogTime),
+      topics,
+      messageDefinitions: {
+        type: "raw",
+        messageDefinitionsByTopic,
+        messageDefinitionMd5SumByTopic,
+      },
+      providesParsedMessages: false,
+    };
+  }
+
+  async getMessages(start: Time, end: Time, subscriptions: GetMessagesTopics): Promise<GetMessagesResult> {
+    const reader = this._reader;
+    if (!reader) {
+      throw new Error("McapDataProvider.getMessages called before initialize");
+    }
+    const requestedTopics = (subscriptions.rosBinaryMessages || []).filter((topic) => this._decodedTopics.has(topic));
+    if (requestedTopics.length === 0) {
+      return { rosBinaryMessages: [], parsedMessages: undefined, bobjects: undefined };
+    }
+
+    const startLogTime = rosTimeToLogTime(start);
+    const endLogTime = rosTimeToLogTime(end);
+    const rawMessages = reader.readMessages({
+      startTime: startLogTime,
+      endTime: endLogTime,
+      topics: requestedTopics,
+    });
+
+    const messages: Message[] = [];
+    for (const raw of rawMessages) {
+      const topic = this._channelTopicById.get(raw.channelId);
+      if (!topic || !this._decodedTopics.has(topic)) {
+        continue;
+      }
+      messages.push({
+        topic,
+        receiveTime: logTimeToRosTime(raw.logTime),
+        message: payloadToArrayBuffer(raw.data),
+      });
+    }
+    messages.sort((a, b) => TimeUtil.compare(a.receiveTime, b.receiveTime));
+    return { rosBinaryMessages: messages, parsedMessages: undefined, bobjects: undefined };
+  }
+
+  async close(): Promise<void> {}
+}

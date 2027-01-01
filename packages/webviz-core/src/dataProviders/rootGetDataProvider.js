@@ -13,6 +13,7 @@ import BagDataProvider from "webviz-core/src/dataProviders/BagDataProvider";
 import CombinedDataProvider from "webviz-core/src/dataProviders/CombinedDataProvider";
 import createGetDataProvider from "webviz-core/src/dataProviders/createGetDataProvider";
 import IdbCacheReaderDataProvider from "webviz-core/src/dataProviders/IdbCacheReaderDataProvider";
+import McapDataProvider from "webviz-core/src/dataProviders/McapDataProvider";
 import MeasureDataProvider, {
   instrumentTreeWithMeasureDataProvider,
 } from "webviz-core/src/dataProviders/MeasureDataProvider";
@@ -29,6 +30,7 @@ const getDataProviderBase = createGetDataProvider({
   ApiCheckerDataProvider,
   BagDataProvider,
   CombinedDataProvider,
+  McapDataProvider,
   IdbCacheReaderDataProvider,
   MeasureDataProvider,
   MemoryCacheDataProvider,
