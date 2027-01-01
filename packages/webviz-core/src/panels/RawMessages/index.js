@@ -147,7 +147,6 @@ function RawMessages(props: Props) {
   const topicName = topicRosPath?.topicName || "";
   const convertibleSchemas = topic ? getConvertibleSchemas(topic.datatype) : [];
   const consecutiveMsgs = useMessagesByTopic({ topics: [topicName], historySize: 2, format: "bobjects" })[topicName];
-  const parsedMsgs = useMessagesByTopic({ topics: [topicName], historySize: 1, format: "parsedMessages" })[topicName];
   const cachedGetMessagePathDataItems = useCachedGetMessagePathDataItems([topicPath]);
   const prevTickMsg = consecutiveMsgs[consecutiveMsgs.length - 2];
   const [prevTickObj, currTickObj] = [
@@ -504,12 +503,15 @@ function RawMessages(props: Props) {
           <MessagePathInput index={0} path={topicPath} onChange={onTopicPathChange} inputStyle={{ height: "100%" }} />
           {convertibleSchemas.length > 0 && topic ? (
             <Dropdown
+              dataTest="raw-messages-schema-dropdown"
               value={convertedSchema || topic.datatype}
               onChange={(schema) => saveConfig({ convertedSchema: schema === topic.datatype ? "" : schema })}
               noPortal>
-              <span value={topic.datatype}>{topic.datatype}</span>
+              <span value={topic.datatype} data-test={`raw-messages-schema ${topic.datatype}`}>
+                {topic.datatype}
+              </span>
               {convertibleSchemas.map((schema) => (
-                <span key={schema} value={schema}>
+                <span key={schema} value={schema} data-test={`raw-messages-schema ${schema}`}>
                   {schema}
                 </span>
               ))}
@@ -544,22 +546,21 @@ function RawMessages(props: Props) {
       </PanelToolbar>
       {convertedSchema && topic && convertedSchema !== topic.datatype
         ? (() => {
-            const latest = parsedMsgs[parsedMsgs.length - 1];
+            const latest = consecutiveMsgs[consecutiveMsgs.length - 1];
             if (!latest) {
               return <EmptyState>Waiting for next message</EmptyState>;
             }
-            const event = toMessageEvent(latest, topic.datatype);
-            const converted = convertMessageWithSchema(
-              topic.datatype,
-              convertedSchema,
-              parsedMessageObject(latest.message),
-              event
-            );
+            const parsedLatest = { ...latest, message: parsedMessageObject(latest.message) };
+            const event = toMessageEvent(parsedLatest, topic.datatype);
+            const converted = convertMessageWithSchema(topic.datatype, convertedSchema, parsedLatest.message, event);
             if (converted === undefined) {
               return <EmptyState>{`No converted message for ${convertedSchema}`}</EmptyState>;
             }
             return (
               <div data-test="raw-messages-converted" style={{ padding: 8, overflow: "auto" }}>
+                <div data-test="raw-messages-converted-schema" style={{ marginBottom: 8, color: "#9cdcfe" }}>
+                  {convertedSchema}
+                </div>
                 <Tree data={converted} theme={jsonTreeTheme} invertTheme={false} hideRoot />
               </div>
             );
