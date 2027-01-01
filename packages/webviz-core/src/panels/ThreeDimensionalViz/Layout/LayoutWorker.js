@@ -31,6 +31,7 @@ import Transforms, { type TransformElement } from "webviz-core/src/panels/ThreeD
 import TransformsBuilder from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/TransformsBuilder";
 import type { StructuralDatatypes } from "webviz-core/src/panels/ThreeDimensionalViz/utils/datatypes";
 import { type GLTextMarker } from "webviz-core/src/panels/ThreeDimensionalViz/utils/searchTextUtils";
+import CustomLayerMarkers from "webviz-core/src/panels/ThreeDimensionalViz/CustomLayerMarkers";
 import World from "webviz-core/src/panels/ThreeDimensionalViz/World";
 import WorldContext, { type WorldContextType } from "webviz-core/src/panels/ThreeDimensionalViz/WorldContext";
 import type { Frame, Topic } from "webviz-core/src/players/types";
@@ -74,6 +75,8 @@ type WorldRendererState = $ReadOnly<{|
   worldContextValue: WorldContextType,
   debug: boolean,
   sphericalRangeScale: number,
+  customLayerMarkers: any[],
+  gltfInstances: any[],
 |}>;
 
 type WorldRendererCallbacks = $ReadOnly<{|
@@ -201,6 +204,9 @@ function WorldRenderer(props: WorldRendererProps) {
     debug,
   } = props;
 
+  const customLayerProvider = useMemo(() => new CustomLayerMarkers(props.customLayerMarkers || []), [
+    props.customLayerMarkers,
+  ]);
   const transforms = useMemo(() => new Transforms(transformElements), [transformElements]);
   const { sceneBuilder, transformsBuilder } = useMemo(
     () => ({
@@ -279,8 +285,9 @@ function WorldRenderer(props: WorldRendererProps) {
         selectedMatchIndex={props.selectedMatchIndex}
         setSearchTextMatches={props.setSearchTextMatches}
         showCrosshair={props.showCrosshair}
-        markerProviders={[sceneBuilder, transformsBuilder]}
+        markerProviders={[sceneBuilder, transformsBuilder, customLayerProvider]}
         sphericalRangeScale={props.sphericalRangeScale}
+        gltfInstances={props.gltfInstances}
         {...props}>
         {mapElement}
         <DrawPolygons>{props.polygons}</DrawPolygons>
@@ -397,6 +404,8 @@ class LayoutWorker {
     worldContextValue,
     debug,
     sphericalRangeScale,
+    customLayerMarkers,
+    gltfInstances,
   }: $ReadOnly<{
     cleared: boolean,
     rootTf: string,
@@ -429,6 +438,8 @@ class LayoutWorker {
     worldContextValue: WorldContextType,
     debug: boolean,
     sphericalRangeScale: number,
+    customLayerMarkers: any[],
+    gltfInstances: any[],
   }>): Promise<RenderResult> => {
     this.hasChangedPlayerId = !shallowequal(this.playerId, playerId);
     this.playerId = playerId;
@@ -478,6 +489,8 @@ class LayoutWorker {
       worldContextValue,
       debug,
       sphericalRangeScale,
+      customLayerMarkers: customLayerMarkers || [],
+      gltfInstances: gltfInstances || [],
     });
     await renderSignal;
 

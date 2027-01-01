@@ -17,6 +17,12 @@ import { useMessagePipeline } from "webviz-core/src/components/MessagePipeline";
 import Panel from "webviz-core/src/components/Panel";
 import PanelContext from "webviz-core/src/components/PanelContext";
 import { getGlobalHooks } from "webviz-core/src/loadWebviz";
+import CustomLayers, { type CustomLayerConfig } from "webviz-core/src/panels/ThreeDimensionalViz/CustomLayers";
+import {
+  followModeToLegacy,
+  resolveFollowMode,
+  type FollowMode,
+} from "webviz-core/src/panels/ThreeDimensionalViz/followMode";
 import Layout from "webviz-core/src/panels/ThreeDimensionalViz/Layout";
 import type { ColorOverrideBySourceIdxByVariable } from "webviz-core/src/panels/ThreeDimensionalViz/Layout";
 import type { TopicSettingsCollection } from "webviz-core/src/panels/ThreeDimensionalViz/SceneBuilder";
@@ -24,12 +30,19 @@ import {
   useTransformedCameraState,
   getNewCameraStateOnFollowChange,
 } from "webviz-core/src/panels/ThreeDimensionalViz/threeDimensionalVizUtils";
+import {
+  emptyCustomLayerScene,
+  mergeCustomLayerScenes,
+  meshLayerToScene,
+  parseAndBuildUrdfScene,
+} from "webviz-core/src/panels/ThreeDimensionalViz/urdf/urdfToScene";
 import { type TopicDisplayMode } from "webviz-core/src/panels/ThreeDimensionalViz/TopicTree/TopicViewModeSelector";
 import Transforms from "webviz-core/src/panels/ThreeDimensionalViz/Transforms";
 import {
   isTransformDatatype,
   resolveSceneRoot,
 } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
+import { deepParse } from "webviz-core/src/util/binaryObjects";
 import useTransformsNear from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/useTransformsNear";
 import getTransformStatus from "webviz-core/src/panels/ThreeDimensionalViz/transformStatus";
 import useLatestTopicMessages from "webviz-core/src/panels/ThreeDimensionalViz/useLatestTopicMessages";
@@ -47,6 +60,8 @@ export type ThreeDimensionalVizConfig = {
   followTf?: string | false,
   displayFrame?: string | null,
   followOrientation?: boolean,
+  followMode?: FollowMode,
+  customLayers?: CustomLayerConfig[],
   modifiedNamespaceTopics?: string[],
   pinTopics: boolean,
   diffModeEnabled: boolean,
@@ -89,7 +104,7 @@ const BaseRenderer = (props: Props, ref) => {
     saveConfig,
     setSubscriptions,
     topics,
-    config: { autoSyncCameraState, followOrientation, followTf, displayFrame },
+    config: { autoSyncCameraState, followOrientation, followTf, displayFrame, followMode, customLayers },
   } = props;
   const { updatePanelConfig } = React.useContext(PanelContext) || {};
 
@@ -117,6 +132,12 @@ const BaseRenderer = (props: Props, ref) => {
   }
 
   const transformElements = useTransformsNear(currentTime, config.staticTransformPath);
+  const layers = useMemo(() => customLayers || [], [customLayers]);
+  const urdfTopics = useMemo(
+    () => layers.filter((layer) => layer.type === "urdf" && layer.source === "topic" && layer.topic).map((layer) => layer.topic),
+    [layers]
+  );
+  const urdfTopicMessages = useLatestTopicMessages(urdfTopics, currentTime);
   const calculatedTransforms = useMemo(() => new Transforms(transformElements), [transformElements]);
   const transforms = props.transforms ?? calculatedTransforms;
   const displayFrameOptions = transforms
@@ -128,18 +149,73 @@ const BaseRenderer = (props: Props, ref) => {
     (displayFrame && displayFrameOptions.includes(displayFrame) && displayFrame) ||
     (followTf && displayFrameOptions.includes(followTf) && followTf) ||
     null;
-  const followFrame = selectedDisplayFrame || (followTf && displayFrameOptions.includes(followTf) ? followTf : null);
+  const resolvedFollowMode = resolveFollowMode({ followMode, followTf, followOrientation });
+  const followLegacy = followModeToLegacy(resolvedFollowMode);
+  const followFrame =
+    resolvedFollowMode === "off"
+      ? null
+      : selectedDisplayFrame || (followTf && displayFrameOptions.includes(followTf) ? followTf : null);
   const { transformedCameraState, targetPose } = useTransformedCameraState({
     configCameraState,
     followTf: followFrame,
-    followOrientation,
+    followOrientation: followLegacy.followOrientation,
+    followMode: resolvedFollowMode,
     transforms,
   });
   const rootTf = resolveSceneRoot(
     transforms,
-    followFrame,
+    followFrame || selectedDisplayFrame,
     getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
   );
+  const customLayerScene = useMemo(() => {
+    if (!rootTf) {
+      return emptyCustomLayerScene();
+    }
+    const scenes = layers.map((layer) => {
+      if (layer.type === "mesh" && layer.url) {
+        return meshLayerToScene({
+          url: layer.url,
+          transforms,
+          rootTf,
+          frameId: layer.frameId || selectedDisplayFrame || rootTf,
+        });
+      }
+      if (layer.type === "urdf") {
+        let xml = layer.xml || "";
+        if (layer.source === "topic" && layer.topic) {
+          const messages = urdfTopicMessages[layer.topic];
+          const message = messages && messages[0] && messages[0].message;
+          const parsed = message ? deepParse(message) : null;
+          xml = (parsed && (parsed.data || parsed.xml || parsed)) || "";
+          if (typeof xml !== "string") {
+            xml = "";
+          }
+        }
+        if (!xml) {
+          return {
+            ...emptyCustomLayerScene(),
+            errors: [
+              layer.source === "topic"
+                ? `No robot description on ${layer.topic || "topic"}`
+                : "URDF file is empty",
+            ],
+            status: "URDF waiting for data",
+          };
+        }
+        return parseAndBuildUrdfScene(xml, transforms, rootTf);
+      }
+      return emptyCustomLayerScene();
+    });
+    return mergeCustomLayerScenes(scenes);
+  }, [layers, rootTf, selectedDisplayFrame, transforms, urdfTopicMessages]);
+  const sceneTransforms = useMemo(() => {
+    if (!customLayerScene.transforms.length) {
+      return transforms;
+    }
+    const known = new Set(transforms.values().map(({ id }) => id));
+    const extra = customLayerScene.transforms.filter((item) => !known.has(item.childFrame));
+    return extra.length ? new Transforms(transforms.rawTransforms.concat(extra)) : transforms;
+  }, [customLayerScene.transforms, transforms]);
   const statusTopics = useMemo(
     () => topics.filter((topic) => !isTransformDatatype(topic.datatype)).map((topic) => topic.name),
     [topics]
@@ -152,12 +228,16 @@ const BaseRenderer = (props: Props, ref) => {
     rootTf,
   });
 
-  const onSetSubscriptions = useCallback((subscriptions: string[]) => {
-    setSubscriptions([
-      ...getGlobalHooks().perPanelHooks().ThreeDimensionalViz.additionalSubscriptions,
-      ...subscriptions,
-    ]);
-  }, [setSubscriptions]);
+  const onSetSubscriptions = useCallback(
+    (subscriptions: string[]) => {
+      setSubscriptions([
+        ...getGlobalHooks().perPanelHooks().ThreeDimensionalViz.additionalSubscriptions,
+        ...subscriptions,
+        ...urdfTopics,
+      ]);
+    },
+    [setSubscriptions, urdfTopics]
+  );
 
   // use callbackInputsRef to make sure the input changes don't trigger `onFollowChange` or `onAlignXYAxis` to change
   const callbackInputsRef = useRef({
@@ -189,7 +269,12 @@ const BaseRenderer = (props: Props, ref) => {
       newFollowTf,
       newFollowOrientation,
     });
-    saveConfig({ followTf: newFollowTf, followOrientation: newFollowOrientation, cameraState: newCameraState });
+    saveConfig({
+      followTf: newFollowTf,
+      followOrientation: newFollowOrientation,
+      followMode: !newFollowTf ? "off" : newFollowOrientation ? "pose" : "position",
+      cameraState: newCameraState,
+    });
   }, [saveConfig]);
 
   const onAlignXYAxis = useCallback(
@@ -259,14 +344,40 @@ const BaseRenderer = (props: Props, ref) => {
         </label>
         <span data-test="display-frame-value">{selectedDisplayFrame || "(auto)"}</span>
         <span data-test="3d-transform-status">{transformStatus}</span>
+        <label>
+          Follow mode{" "}
+          <select
+            data-test="3d-follow-mode"
+            value={resolvedFollowMode}
+            onChange={(event) => {
+              const nextMode = ((event.target.value: any): FollowMode);
+              const nextFollowTf = nextMode === "off" ? false : selectedDisplayFrame || followTf || displayFrameOptions[0];
+              onFollowChange(nextFollowTf, nextMode === "pose" || nextMode === "heading");
+              saveConfig({ followMode: nextMode });
+            }}>
+            <option value="off">Off</option>
+            <option value="position">Position</option>
+            <option value="heading">Heading</option>
+            <option value="pose">Pose</option>
+          </select>
+        </label>
+        <span data-test="3d-follow-mode-value">{resolvedFollowMode}</span>
       </div>
+      <CustomLayers
+        layers={layers}
+        topics={topics}
+        displayFrame={selectedDisplayFrame || rootTf}
+        errors={customLayerScene.errors}
+        status={customLayerScene.status}
+        onChange={(nextLayers) => saveConfig({ customLayers: nextLayers })}
+      />
       <div style={{ flex: 1, minHeight: 0 }}>
         <Layout
           cameraState={transformedCameraState}
           config={config}
           cleared={cleared}
           currentTime={currentTime}
-          followOrientation={!!followOrientation}
+          followOrientation={followLegacy.followOrientation}
           followTf={followFrame}
           displayFrame={selectedDisplayFrame}
           frame={frame}
@@ -277,7 +388,8 @@ const BaseRenderer = (props: Props, ref) => {
           saveConfig={saveConfig}
           topics={topics}
           targetPose={targetPose}
-          transforms={transforms}
+          transforms={sceneTransforms}
+          customLayerScene={customLayerScene}
           setSubscriptions={onSetSubscriptions}
         />
       </div>

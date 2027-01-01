@@ -14,6 +14,7 @@ import { getGlobalHooks } from "webviz-core/src/loadWebviz";
 import CameraInfo from "webviz-core/src/panels/ThreeDimensionalViz/CameraInfo";
 import DrawingTools, { type DrawingTabType } from "webviz-core/src/panels/ThreeDimensionalViz/DrawingTools";
 import MeasuringTool, { type MeasureInfo } from "webviz-core/src/panels/ThreeDimensionalViz/DrawingTools/MeasuringTool";
+import { measureDistanceLabel } from "webviz-core/src/panels/ThreeDimensionalViz/followMode";
 import FollowTFControl from "webviz-core/src/panels/ThreeDimensionalViz/FollowTFControl";
 import Interactions from "webviz-core/src/panels/ThreeDimensionalViz/Interactions";
 import type { TabType } from "webviz-core/src/panels/ThreeDimensionalViz/Interactions/Interactions";
@@ -131,7 +132,9 @@ function LayoutToolbar({
           onToggleCameraMode={onToggleCameraMode}
           onToggleDebug={onToggleDebug}
         />
-        {measuringElRef.current && measuringElRef.current.measureDistance}
+        <span data-test="3d-measure-distance">
+          {measureDistanceLabel(measureInfo.measurePoints.start, measureInfo.measurePoints.end)}
+        </span>
         <Interactions
           findTopicInTopicTree={findTopicInTopicTree}
           selectedObject={selectedObject}

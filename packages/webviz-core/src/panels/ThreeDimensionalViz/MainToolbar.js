@@ -43,19 +43,14 @@ function MainToolbar({
           <Video3dIcon />
         </Icon>
       </Button>
+      <span data-test="3d-camera-mode">{perspective ? "3D" : "2D"}</span>
       <Button
-        disabled={perspective}
-        tooltip={
-          perspective
-            ? "Switch to 2D Camera to Measure Distance"
-            : measureActive
-            ? "Cancel Measuring"
-            : "Measure Distance"
-        }
+        tooltip={measureActive ? "Cancel Measuring" : "Measure Distance"}
         onClick={measuringTool ? measuringTool.toggleMeasureState : undefined}>
         <Icon
+          dataTest="3d-measure-button"
           style={{
-            color: measureActive ? colors.accent : perspective ? undefined : "white",
+            color: measureActive ? colors.accent : "white",
           }}>
           <RulerIcon />
         </Icon>
