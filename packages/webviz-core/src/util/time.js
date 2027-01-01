@@ -58,7 +58,8 @@ export function fromSecondStamp(stamp: string): Time {
 
 // note: sub-millisecond precision is lost
 export function toDate(stamp: Time): Date {
-  const { sec, nsec } = stamp;
+  const sec = typeof stamp.sec === typeof BigInt(0) ? Number(stamp.sec) : stamp.sec;
+  const nsec = typeof stamp.nsec === typeof BigInt(0) ? Number(stamp.nsec) : stamp.nsec;
   return new Date(sec * 1000 + nsec / 1e6);
 }
 

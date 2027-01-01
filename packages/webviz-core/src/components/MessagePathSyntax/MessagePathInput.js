@@ -20,7 +20,7 @@ import {
   messagePathsForDatatype,
   validTerminatingStructureItem,
 } from "./messagePathsForDatatype";
-import parseRosPath from "./parseRosPath";
+import parseRosPath, { resolveTopicName } from "./parseRosPath";
 import Autocomplete from "webviz-core/src/components/Autocomplete";
 import Dropdown from "webviz-core/src/components/Dropdown";
 import Icon from "webviz-core/src/components/Icon";
@@ -228,7 +228,8 @@ class MessagePathInputUnconnected extends React.PureComponent<MessagePathInputPr
     let structureTraversalResult: ?StructureTraversalResult;
     if (rosPath) {
       const { topicName } = rosPath;
-      topic = topics.find(({ name }) => name === topicName);
+      const resolvedTopicName = resolveTopicName(topicName, topics.map(({ name }) => name));
+      topic = topics.find(({ name }) => name === resolvedTopicName);
 
       if (topic) {
         structureTraversalResult = traverseStructure(

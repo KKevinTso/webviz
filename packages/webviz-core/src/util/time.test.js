@@ -22,6 +22,7 @@ describe("time.toDate & time.fromDate", () => {
 
     const nowPlus1ms = new Date(totalSeconds * 1000 + 1);
     expect(time.toDate({ sec: totalSeconds, nsec: 1 * 1e6 })).toEqual(nowPlus1ms);
+    expect(time.toDate({ sec: BigInt(totalSeconds), nsec: BigInt(1000) })).toEqual(now);
     expect(time.fromDate(nowPlus1ms)).toEqual({
       sec: totalSeconds,
       nsec: 1000000,

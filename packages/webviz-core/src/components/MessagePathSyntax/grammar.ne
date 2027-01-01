@@ -42,10 +42,17 @@ value -> integer  {% (d) => d[0] %}
        | "false" {% (d) => ({ value: false, repr: "false" }) %}
 	   | variable {% (d) => d[0] %}
 
-## Topic part. Basically an id but with slashes.
+## Topic part. Slash-prefixed names stay the default. A bare id is also a topic,
+## so MCAP channels such as `battery` can be selected without a leading slash.
 topicName -> slashID:+
   {% (d) => d[0].join("") %}
+topicName -> bareTopic topicSlashID:*
+  {% (d) => d[0] + d[1].join("") %}
+bareTopic -> [a-zA-Z_] [a-zA-Z0-9_]:*
+  {% (d) => d[0] + d[1].join("") %}
 slashID -> "/" id:?
+  {% (d) => d.join("") %}
+topicSlashID -> "/" id:?
   {% (d) => d.join("") %}
 
 ## `messagePath` part.

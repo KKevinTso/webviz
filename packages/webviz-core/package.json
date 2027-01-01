@@ -92,6 +92,7 @@
     "shallowequal": "1.1.0",
     "sharedworker-loader": "2.1.1",
     "simple-deep-freeze": "0.0.2",
+    "sql.js": "^1.8.0",
     "string-hash": "1.1.3",
     "text-width": "1.2.0",
     "tinycolor2": "1.4.1",

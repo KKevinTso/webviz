@@ -12,6 +12,7 @@ import ApiCheckerDataProvider, {
 import BagDataProvider from "webviz-core/src/dataProviders/BagDataProvider";
 import CombinedDataProvider from "webviz-core/src/dataProviders/CombinedDataProvider";
 import createGetDataProvider from "webviz-core/src/dataProviders/createGetDataProvider";
+import Db3DataProvider from "webviz-core/src/dataProviders/Db3DataProvider";
 import IdbCacheReaderDataProvider from "webviz-core/src/dataProviders/IdbCacheReaderDataProvider";
 import McapDataProvider from "webviz-core/src/dataProviders/McapDataProvider";
 import MeasureDataProvider, {
@@ -21,7 +22,9 @@ import MemoryCacheDataProvider from "webviz-core/src/dataProviders/MemoryCacheDa
 import ParseMessagesDataProvider from "webviz-core/src/dataProviders/ParseMessagesDataProvider";
 import RenameDataProvider from "webviz-core/src/dataProviders/RenameDataProvider";
 import RewriteBinaryDataProvider from "webviz-core/src/dataProviders/RewriteBinaryDataProvider";
+import TimeShiftDataProvider from "webviz-core/src/dataProviders/TimeShiftDataProvider";
 import type { DataProviderDescriptor, DataProvider } from "webviz-core/src/dataProviders/types";
+import UlogDataProvider from "webviz-core/src/dataProviders/UlogDataProvider";
 import WorkerDataProvider from "webviz-core/src/dataProviders/WorkerDataProvider";
 import { getGlobalHooks } from "webviz-core/src/loadWebviz";
 import { MEASURE_DATA_PROVIDERS_QUERY_KEY } from "webviz-core/src/util/globalConstants";
@@ -30,6 +33,7 @@ const getDataProviderBase = createGetDataProvider({
   ApiCheckerDataProvider,
   BagDataProvider,
   CombinedDataProvider,
+  Db3DataProvider,
   McapDataProvider,
   IdbCacheReaderDataProvider,
   MeasureDataProvider,
@@ -37,6 +41,8 @@ const getDataProviderBase = createGetDataProvider({
   ParseMessagesDataProvider,
   RenameDataProvider,
   RewriteBinaryDataProvider,
+  TimeShiftDataProvider,
+  UlogDataProvider,
   WorkerDataProvider,
   ...getGlobalHooks().getAdditionalDataProviders(),
 });

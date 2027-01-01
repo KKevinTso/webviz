@@ -13,7 +13,7 @@ import { type MessagePathFilter } from "./constants";
 import { messagePathStructures } from "./messagePathsForDatatype";
 import type { MessagePathStructureItem, RosPath } from "webviz-core/src/components/MessagePathSyntax/constants";
 import { isTypicalFilterName } from "webviz-core/src/components/MessagePathSyntax/isTypicalFilterName";
-import parseRosPath from "webviz-core/src/components/MessagePathSyntax/parseRosPath";
+import parseRosPath, { resolveRosPathTopic } from "webviz-core/src/components/MessagePathSyntax/parseRosPath";
 import useGlobalVariables, { type GlobalVariables } from "webviz-core/src/hooks/useGlobalVariables";
 import * as PanelAPI from "webviz-core/src/PanelAPI";
 import type { ReflectiveMessage, Topic } from "webviz-core/src/players/types";
@@ -49,11 +49,14 @@ export function useCachedGetMessagePathDataItems(
     for (const path of memoizedPaths) {
       const rosPath = parseRosPath(path);
       if (rosPath) {
-        filledInPaths[path] = fillInGlobalVariablesInPath(rosPath, globalVariables);
+        filledInPaths[path] = fillInGlobalVariablesInPath(
+          resolveRosPathTopic(rosPath, (providerTopics || []).map(({ name }) => name)),
+          globalVariables
+        );
       }
     }
     return filledInPaths;
-  }, [globalVariables, memoizedPaths]);
+  }, [globalVariables, memoizedPaths, providerTopics]);
   const memoizedFilledInPaths = useDeepMemo<{ [string]: RosPath }>(unmemoizedFilledInPaths);
 
   // Cache MessagePathDataItem arrays by Message. We need to clear out this cache whenever
@@ -305,7 +308,8 @@ export const useDecodeMessagePathsForMessagesByTopic = (paths: string[]) => {
     const obj = {};
     for (const path of memoizedPaths) {
       // Create an array for invalid paths, and valid paths with entries in messagesByTopic
-      const rosPath = parseRosPath(path);
+      const parsedPath = parseRosPath(path);
+      const rosPath = parsedPath ? resolveRosPathTopic(parsedPath, Object.keys(messagesByTopic)) : parsedPath;
       if (!rosPath) {
         obj[path] = [];
         continue;

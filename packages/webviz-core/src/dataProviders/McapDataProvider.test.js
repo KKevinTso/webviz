@@ -15,7 +15,6 @@ import MemoryCacheDataProvider from "webviz-core/src/dataProviders/MemoryCacheDa
 import ParseMessagesDataProvider from "webviz-core/src/dataProviders/ParseMessagesDataProvider";
 import { fileHasMcapMagic } from "webviz-core/src/dataProviders/readLocalFileBytes";
 import RewriteBinaryDataProvider from "webviz-core/src/dataProviders/RewriteBinaryDataProvider";
-import sendNotification from "webviz-core/src/util/sendNotification";
 
 const dummyExtensionPoint = {
   progressCallback() {},
@@ -130,23 +129,22 @@ describe("McapDataProvider", () => {
     }
   });
 
-  it("opens a mixed file and lists an unsupported encoding without decoding it", async () => {
+  it("opens a mixed file and decodes the JSON channel", async () => {
     const provider = new McapDataProvider({ mcapPath: { type: "file", file: MIXED } }, []);
     const result = await provider.initialize(dummyExtensionPoint);
-    sendNotification.expectCalledDuringTest();
-    const unsupported = result.topics.find((topic) => topic.name === "/unsupported_json");
-    expect(unsupported).toMatchObject({
+    const jsonTopic = result.topics.find((topic) => topic.name === "/unsupported_json");
+    expect(jsonTopic).toMatchObject({
       name: "/unsupported_json",
       messageEncoding: "json",
       schemaEncoding: "jsonschema",
-      decoded: false,
+      decoded: true,
     });
     const pose = await provider.getMessages(result.start, result.end, { rosBinaryMessages: ["/turtle1/pose"] });
     expect(pose.rosBinaryMessages && pose.rosBinaryMessages.length).toBeGreaterThan(0);
-    const undecoded = await provider.getMessages(result.start, result.end, {
+    const jsonMessages = await provider.getMessages(result.start, result.end, {
       rosBinaryMessages: ["/unsupported_json"],
     });
-    expect(undecoded.rosBinaryMessages).toEqual([]);
+    expect(jsonMessages.rosBinaryMessages && jsonMessages.rosBinaryMessages.length).toBeGreaterThan(0);
   });
 
   it("parses ROS 1 MCAP messages through the existing pipeline", async () => {
@@ -183,8 +181,7 @@ describe("unsupported encoding pipeline", () => {
   it("initializes the message pipeline for a mixed MCAP without failing", async () => {
     const provider = pipelineFor(MIXED);
     const result = await provider.initialize(dummyExtensionPoint);
-    sendNotification.expectCalledDuringTest();
-    expect(result.topics.find((topic) => topic.name === "/unsupported_json")?.decoded).toBe(false);
+    expect(result.topics.find((topic) => topic.name === "/unsupported_json")?.decoded).toBe(true);
     const messages = await provider.getMessages(
       result.start,
       { sec: 1396293888, nsec: 60000000 },

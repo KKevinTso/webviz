@@ -35,7 +35,7 @@ import {
   messagePathStructures,
   traverseStructure,
 } from "webviz-core/src/components/MessagePathSyntax/messagePathsForDatatype";
-import parseRosPath from "webviz-core/src/components/MessagePathSyntax/parseRosPath";
+import parseRosPath, { resolveRosPathTopic } from "webviz-core/src/components/MessagePathSyntax/parseRosPath";
 import {
   useCachedGetMessagePathDataItems,
   type MessagePathDataItem,
@@ -116,7 +116,10 @@ function RawMessages(props: Props) {
   const { topicPath, diffMethod, diffTopicPath, diffEnabled, showFullMessageForDiff } = config;
   const { topics, datatypes } = useDataSourceInfo();
 
-  const topicRosPath: ?RosPath = useMemo(() => parseRosPath(topicPath), [topicPath]);
+  const topicRosPath: ?RosPath = useMemo(() => {
+    const parsed = parseRosPath(topicPath);
+    return parsed ? resolveRosPathTopic(parsed, topics.map(({ name }) => name)) : parsed;
+  }, [topicPath, topics]);
   const topic: ?Topic = useMemo(() => topicRosPath && topics.find(({ name }) => name === topicRosPath.topicName), [
     topicRosPath,
     topics,

@@ -28,7 +28,7 @@ import { getRemoteBagGuid } from "webviz-core/src/dataProviders/getRemoteBagGuid
 import { rootGetDataProvider } from "webviz-core/src/dataProviders/rootGetDataProvider";
 import {
   getLocalFileDescriptor,
-  getRemoteBagDescriptor,
+  getRemoteFileDescriptor,
 } from "webviz-core/src/dataProviders/standardDataProviderDescriptors";
 import type { DataProviderDescriptor } from "webviz-core/src/dataProviders/types";
 import { type GlobalVariables } from "webviz-core/src/hooks/useGlobalVariables";
@@ -36,6 +36,7 @@ import useUserNodes from "webviz-core/src/hooks/useUserNodes";
 import AutomatedRunPlayer from "webviz-core/src/players/automatedRun/AutomatedRunPlayer";
 import PerformanceMeasuringClient from "webviz-core/src/players/automatedRun/performanceMeasuringClient";
 import videoRecordingClient from "webviz-core/src/players/automatedRun/videoRecordingClient";
+import FoxgloveWebsocketPlayer from "webviz-core/src/players/FoxgloveWebsocketPlayer";
 import OrderedStampPlayer from "webviz-core/src/players/OrderedStampPlayer";
 import RandomAccessPlayer from "webviz-core/src/players/RandomAccessPlayer";
 import RosbridgePlayer from "webviz-core/src/players/RosbridgePlayer";
@@ -48,10 +49,13 @@ import { getGlobalVariablesFromUrl } from "webviz-core/src/util/getGlobalVariabl
 import {
   DEMO_QUERY_KEY,
   LAYOUT_URL_QUERY_KEY,
+  DEFAULT_FOXGLOVE_WEBSOCKET_URL,
+  FOXGLOVE_WEBSOCKET_URL_QUERY_KEY,
   REMOTE_BAG_URL_2_QUERY_KEY,
   REMOTE_BAG_URL_QUERY_KEY,
   ROSBRIDGE_WEBSOCKET_URL_QUERY_KEY,
   $WEBVIZ_SOURCE_2,
+  COMPARE_OFFSET_QUERY_KEY,
 } from "webviz-core/src/util/globalConstants";
 import { useGetCurrentValue, useChangeDetector } from "webviz-core/src/util/hooks";
 import { inVideoRecordingMode, inPlaybackPerformanceMeasuringMode } from "webviz-core/src/util/inAutomatedRunMode";
@@ -94,7 +98,40 @@ function buildPlayerFromDescriptor(childDescriptor: DataProviderDescriptor, init
 
 type PlayerDefinition = {| player: Player, inputDescription: React.Node |};
 
-async function buildPlayerFromFiles(files: File[], initialMessageOrder: TimestampMethod): Promise<?PlayerDefinition> {
+function comparisonSourceDescriptor(
+  descriptor: DataProviderDescriptor,
+  prefix: string,
+  offsetSec: number
+): DataProviderDescriptor {
+  const shifted = {
+    name: CoreDataProviders.TimeShiftDataProvider,
+    args: { offsetSec },
+    children: [descriptor],
+  };
+  if (!prefix) {
+    return shifted;
+  }
+  return {
+    name: CoreDataProviders.RenameDataProvider,
+    args: { topicMapping: { [prefix]: { excludeTopics: [] } } },
+    children: [shifted],
+  };
+}
+
+function readCompareOffsetSec(): number {
+  const raw = new URLSearchParams(window.location.search).get(COMPARE_OFFSET_QUERY_KEY);
+  if (raw == null || raw === "") {
+    return 0;
+  }
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+async function buildPlayerFromFiles(
+  files: File[],
+  initialMessageOrder: TimestampMethod,
+  compareOffsetSec: number
+): Promise<?PlayerDefinition> {
   if (files.length === 0) {
     return undefined;
   } else if (files.length === 1) {
@@ -117,19 +154,24 @@ async function buildPlayerFromFiles(files: File[], initialMessageOrder: Timestam
           name: CoreDataProviders.CombinedDataProvider,
           args: {},
           children: [
-            firstDescriptor,
-            {
-              name: CoreDataProviders.RenameDataProvider,
-              args: { topicMapping: { [$WEBVIZ_SOURCE_2]: { excludeTopics: [] } } },
-              children: [secondDescriptor],
-            },
+            comparisonSourceDescriptor(firstDescriptor, "", 0),
+            comparisonSourceDescriptor(secondDescriptor, $WEBVIZ_SOURCE_2, compareOffsetSec),
           ],
         },
         initialMessageOrder
       ),
       inputDescription: (
         <>
-          Using local files <code>{files[0].name}</code> and <code>{files[1].name}</code>.
+          Comparing local files on one timeline.
+          <div>
+            Slot A: <code>{files[0].name}</code>
+          </div>
+          <div>
+            Slot B: <code>{files[1].name}</code>, topics prefixed with <code>{$WEBVIZ_SOURCE_2}</code>
+          </div>
+          <div>
+            Both sources start at time zero. Slot B start offset: <code>{compareOffsetSec}</code> seconds.
+          </div>
         </>
       ),
     };
@@ -147,25 +189,29 @@ async function buildPlayerFromBagURLs(
     return undefined;
   } else if (urls.length === 1) {
     return {
-      player: buildPlayerFromDescriptor(getRemoteBagDescriptor(urls[0], guids[0]), initialMessageOrder),
+      player: buildPlayerFromDescriptor(await getRemoteFileDescriptor(urls[0], guids[0]), initialMessageOrder),
       inputDescription: (
         <>
-          Streaming bag from <code>{urls[0]}</code>.
+          Streaming file from <code>{urls[0]}</code>.
         </>
       ),
     };
   } else if (urls.length === 2) {
+    const [firstDescriptor, secondDescriptor] = await Promise.all([
+      getRemoteFileDescriptor(urls[0], guids[0]),
+      getRemoteFileDescriptor(urls[1], guids[1]),
+    ]);
     return {
       player: buildPlayerFromDescriptor(
         {
           name: CoreDataProviders.CombinedDataProvider,
           args: {},
           children: [
-            getRemoteBagDescriptor(urls[0], guids[0]),
+            firstDescriptor,
             {
               name: CoreDataProviders.RenameDataProvider,
               args: { topicMapping: { [$WEBVIZ_SOURCE_2]: { excludeTopics: [] } } },
-              children: [getRemoteBagDescriptor(urls[1], guids[1])],
+              children: [secondDescriptor],
             },
           ],
         },
@@ -173,7 +219,7 @@ async function buildPlayerFromBagURLs(
       ),
       inputDescription: (
         <>
-          Streaming bag from <code>{urls[0]}</code> and <code>{urls[1]}</code>.
+          Streaming files from <code>{urls[0]}</code> and <code>{urls[1]}</code>.
         </>
       ),
     };
@@ -206,6 +252,7 @@ function PlayerManager({
   setGlobalVariables: setVariables,
 }: Props) {
   const usedFiles = React.useRef<File[]>([]);
+  const compareOffsetSec = React.useRef<number>(readCompareOffsetSec());
   const globalVariablesRef = React.useRef<GlobalVariables>(globalVariables);
   const [player, setPlayerInternal] = React.useState<?OrderedStampPlayer>();
   const [inputDescription, setInputDescription] = React.useState<React.Node>("No input selected.");
@@ -279,6 +326,16 @@ function PlayerManager({
       buildPlayerFromBagURLs(urls, getMessageOrder()).then((playerDefinition: ?PlayerDefinition) => {
         setPlayer(playerDefinition);
       });
+    } else if (params.has(FOXGLOVE_WEBSOCKET_URL_QUERY_KEY)) {
+      const websocketUrl = params.get(FOXGLOVE_WEBSOCKET_URL_QUERY_KEY) || DEFAULT_FOXGLOVE_WEBSOCKET_URL;
+      setPlayer({
+        player: new FoxgloveWebsocketPlayer(websocketUrl),
+        inputDescription: (
+          <>
+            Using Foxglove WebSocket at <code>{websocketUrl}</code>.
+          </>
+        ),
+      });
     } else {
       const websocketUrl = params.get(ROSBRIDGE_WEBSOCKET_URL_QUERY_KEY) || "ws://localhost:9090";
       setPlayer({
@@ -309,7 +366,7 @@ function PlayerManager({
             usedFiles.current = [files[0]];
           }
           try {
-            setPlayer(await buildPlayerFromFiles(usedFiles.current, getMessageOrder()));
+            setPlayer(await buildPlayerFromFiles(usedFiles.current, getMessageOrder(), compareOffsetSec.current));
           } catch (error) {
             sendNotification("Cannot open local file", error.stack || String(error), "user", "error");
           }
@@ -317,9 +374,11 @@ function PlayerManager({
         <DropOverlay>
           <div style={{ fontSize: "4em", marginBottom: "1em" }}>Drop a bag or MCAP file to load it!</div>
           <div style={{ fontSize: "2em" }}>
-            (hold SHIFT while dropping a second bag file to add it
+            Drop two local files to compare them on one timeline.
             <br />
-            with all topics prefixed with {$WEBVIZ_SOURCE_2})
+            Slot B topics are prefixed with {$WEBVIZ_SOURCE_2}.
+            <br />
+            (hold SHIFT while dropping a second file to add it)
           </div>
         </DropOverlay>
       </DocumentDropListener>

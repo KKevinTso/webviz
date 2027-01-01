@@ -16,6 +16,9 @@ describe("formatTime.format", () => {
     expect(formatTime.format({ sec: 1100000, nsec: 1000000000 }, "America/Los_Angeles")).toBe(
       "1970-01-13 at 9:33:21.000 AM PST"
     );
+    expect(formatTime.format({ sec: BigInt(1676480552), nsec: BigInt(943000000) }, "UTC")).toBe(
+      formatTime.format({ sec: 1676480552, nsec: 943000000 }, "UTC")
+    );
   });
 });
 describe("formatTime.formatDate", () => {
