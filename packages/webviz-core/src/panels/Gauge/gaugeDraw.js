@@ -62,7 +62,9 @@ function visibleTicks(config: GaugeConfig, pixelSpan: number): number[] {
 }
 
 function labeledTicks(ticks: number[], pixelSpan: number): Set<number> {
-  return new Set(thinTicks(ticks, pixelSpan, 34));
+  const longest = ticks.reduce((max, tick) => Math.max(max, formatTickLabel(tick).length), 1);
+  const gap = Math.max(40, longest * 8 + 12);
+  return new Set(thinTicks(ticks, pixelSpan, gap));
 }
 
 function drawDialTicks(
@@ -84,14 +86,14 @@ function drawDialTicks(
   ticks.forEach((tick) => {
     const fraction = visualFraction(tick, config);
     const labeled = labels.has(tick);
-    const inner = pointOnDial(cx, cy, arcOuter + 2, fraction);
-    const outer = pointOnDial(cx, cy, arcOuter + (labeled ? 12 : 7), fraction);
+    const inner = pointOnDial(cx, cy, arcOuter + 3, fraction);
+    const outer = pointOnDial(cx, cy, arcOuter + (labeled ? 14 : 8), fraction);
     ctx.beginPath();
     ctx.moveTo(inner.x, inner.y);
     ctx.lineTo(outer.x, outer.y);
     ctx.stroke();
     if (labeled) {
-      const label = pointOnDial(cx, cy, arcOuter + 24, fraction);
+      const label = pointOnDial(cx, cy, arcOuter + 30, fraction);
       const text = formatTickLabel(tick);
       if (fraction < 0.08) {
         ctx.textAlign = "left";
@@ -106,10 +108,10 @@ function drawDialTicks(
 }
 
 function drawDial(ctx: CanvasRenderingContext2D, width: number, height: number, value: ?number, config: GaugeConfig) {
-  const pad = config.showTicks ? 42 : 16;
-  const radius = Math.max(24, Math.min((width - pad * 2) / 2, height - pad - 28));
+  const pad = config.showTicks ? 52 : 16;
+  const radius = Math.max(24, Math.min((width - pad * 2) / 2, height - pad - 32));
   const cx = width / 2;
-  const cy = Math.min(height - 28, pad + radius);
+  const cy = Math.min(height - 32, pad + radius);
   const trackWidth = Math.max(10, radius * 0.16);
 
   drawColoredArc(ctx, cx, cy, radius, trackWidth, 0, 1, config, null);
