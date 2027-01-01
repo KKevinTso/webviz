@@ -1,0 +1,96 @@
+// @flow
+//
+//  Copyright (c) 2018-present, Cruise LLC
+//
+//  This source code is licensed under the Apache License, Version 2.0,
+//  found in the LICENSE file in the root directory of this source tree.
+//  You may not use this file except in compliance with the License.
+
+import { panelsByCategory } from "webviz-core/src/hooksImporter";
+import { getGlobalHooks } from "webviz-core/src/loadWebviz";
+
+const PUBLIC_PANEL_TITLES = [
+  "3D",
+  "Image",
+  "Plot",
+  "State Transitions",
+  "Raw Messages",
+  "Map",
+  "Log",
+  "Audio",
+  "Data Source Info",
+  "Diagnostics",
+  "Gauge",
+  "Indicator",
+  "Markdown",
+  "Parameters",
+  "Publish",
+  "Service Call",
+  "Table",
+  "Teleop",
+  "Transform Tree",
+  "Topic Graph",
+  "Tab",
+  "Variable Slider",
+];
+
+describe("panel catalog", () => {
+  it("lists every public local panel and keeps existing WebViz panels", () => {
+    const catalog = panelsByCategory();
+    const titles = catalog.panels.map((item) => item.title);
+    expect(titles).toEqual(PUBLIC_PANEL_TITLES);
+    expect(
+      getGlobalHooks()
+        .panelCategories()
+        .map(({ key }) => key)
+    ).toEqual(["panels", "webviz", "debugging"]);
+
+    const available = catalog.panels.filter((item) => item.component && !item.notYetAvailable);
+    const unavailable = catalog.panels.filter((item) => item.notYetAvailable);
+    expect(available.map((item) => item.title)).toEqual([
+      "3D",
+      "Image",
+      "Plot",
+      "State Transitions",
+      "Raw Messages",
+      "Log",
+      "Audio",
+      "Data Source Info",
+      "Diagnostics",
+      "Publish",
+      "Table",
+      "Tab",
+      "Variable Slider",
+    ]);
+    expect(unavailable.map((item) => item.title)).toEqual([
+      "Map",
+      "Gauge",
+      "Indicator",
+      "Markdown",
+      "Parameters",
+      "Service Call",
+      "Teleop",
+      "Transform Tree",
+      "Topic Graph",
+    ]);
+    unavailable.forEach((item) => {
+      expect(item.component).toBeUndefined();
+    });
+
+    expect(catalog.webviz.map((item) => item.title)).toEqual([
+      "2D Plot",
+      "Diagnostics – Detail",
+      "Global Variables",
+      "Global Variable Dropdown",
+      "Node Playground",
+      "Notes",
+      "Webviz Internals",
+    ]);
+    expect(catalog.panels.find((item) => item.title === "Log").component.panelType).toBe("RosOut");
+    expect(catalog.panels.find((item) => item.title === "3D").component.panelType).toBe("3D Panel");
+    expect(catalog.panels.find((item) => item.title === "Image").component.panelType).toBe("ImageViewPanel");
+    expect(catalog.panels.find((item) => item.title === "Variable Slider").component.panelType).toBe(
+      "GlobalVariableSliderPanel"
+    );
+  });
+});

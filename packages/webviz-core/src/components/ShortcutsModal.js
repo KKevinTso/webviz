@@ -77,6 +77,9 @@ export default function ShortcutsModal({ history }: Props) {
         const allPanels = ((flatten(Object.values(panelsByCategory)): any): PanelListItem<any>[]).filter(Boolean);
         const shortcutsConfig: PerPanelShortcuts[] = allPanels
           .map(({ title, component }) => {
+            if (!component) {
+              return undefined;
+            }
             const shortcuts = ((component.shortcuts: any): ShortcutConfig[]);
             return shortcuts ? { title, shortcuts } : undefined;
           })

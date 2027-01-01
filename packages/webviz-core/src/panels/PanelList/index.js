@@ -81,9 +81,14 @@ export type PresetSettings =
   | {| config: PanelConfig, relatedConfigs: typeof undefined |};
 export type PanelListItem<Config> = {|
   title: string,
-  component: PanelComponentType<Config>,
+  component?: PanelComponentType<Config>,
   presetSettings?: PresetSettings,
+  notYetAvailable?: boolean,
 |};
+
+export function isAvailablePanelItem(item: ?PanelListItem<any>): boolean {
+  return !!item && !item.notYetAvailable && !!item.component;
+}
 
 // getPanelsByCategory() and getPanelsByType() are functions rather than top-level constants
 // in order to avoid issues with circular imports, such as
@@ -106,11 +111,15 @@ export function getPanelsByType(): { [type: string]: PanelListItem<any> } {
     gPanelsByType = {};
     const panelsByCategory = getPanelsByCategory();
     for (const category in panelsByCategory) {
-      const nonPresetPanels = panelsByCategory[category].filter((panel) => panel && !panel.presetSettings);
+      const nonPresetPanels = panelsByCategory[category].filter(
+        (panel) => isAvailablePanelItem(panel) && !panel.presetSettings
+      );
       for (const item of nonPresetPanels) {
-        const panelType = item.component.panelType;
+        const panelType = item.component && item.component.panelType;
         console.assert(panelType && !(panelType in gPanelsByType));
-        gPanelsByType[panelType] = item;
+        if (panelType) {
+          gPanelsByType[panelType] = item;
+        }
       }
     }
   }
@@ -206,7 +215,13 @@ function verifyPanels() {
   const panelTypes: Map<string, { component: React.ComponentType<any>, presetSettings?: PresetSettings }> = new Map();
   const panelsByCategory = getPanelsByCategory();
   for (const category in panelsByCategory) {
-    for (const { component, presetSettings } of panelsByCategory[category]) {
+    for (const { component, presetSettings, notYetAvailable, title } of panelsByCategory[category]) {
+      if (notYetAvailable || !component) {
+        if (!title) {
+          throw new Error("Unavailable catalog panels must declare a title");
+        }
+        continue;
+      }
       const { name, displayName, panelType } = component;
       if (!panelType) {
         throw new Error(
@@ -299,7 +314,12 @@ function PanelList(props: Props) {
     } else if (e.key === "ArrowUp" && highlightedPanelIdx != null) {
       const newIdx = (highlightedPanelIdx - 1) % (filteredItems.length - 1);
       setHighlightedPanelIdx(newIdx >= 0 ? newIdx : filteredItems.length + newIdx);
-    } else if (e.key === "Enter" && highlightedPanel) {
+    } else if (
+      e.key === "Enter" &&
+      highlightedPanel &&
+      isAvailablePanelItem(highlightedPanel) &&
+      highlightedPanel.component
+    ) {
       const { component, presetSettings } = highlightedPanel;
       onPanelSelect({
         type: component.panelType,
@@ -309,7 +329,21 @@ function PanelList(props: Props) {
     }
   }, [filteredItems.length, highlightedPanel, highlightedPanelIdx, onPanelSelect]);
 
-  const displayPanelListItem = React.useCallback(({ presetSettings, title, component: { panelType } }) => {
+  const displayPanelListItem = React.useCallback((item) => {
+    const { presetSettings, title, notYetAvailable } = item;
+    if (notYetAvailable || !item.component) {
+      return (
+        <Item
+          key={`unavailable-${title}`}
+          disabled
+          className={styles.item}
+          dataTest={`panel-menu-item ${title}`}
+          tooltip="Not yet available">
+          <TextHighlight targetStr={`${title} (not yet available)`} searchText={searchQuery} />
+        </Item>
+      );
+    }
+    const panelType = item.component.panelType;
     return (
       <DraggablePanelItem
         key={`${panelType}-${title}`}
@@ -390,7 +424,7 @@ function PanelList(props: Props) {
 PanelList.getComponentForType = (type: string): any | void => {
   const panelsByCategory = getPanelsByCategory();
   const allPanels = flatten(objectValues(panelsByCategory));
-  const panel = allPanels.find((item) => item.component.panelType === type);
+  const panel = allPanels.find((item) => item.component && item.component.panelType === type);
   return panel?.component;
 };
 

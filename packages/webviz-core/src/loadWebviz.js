@@ -100,8 +100,8 @@ const defaultHooks = {
   },
   panelCategories() {
     return [
-      { label: "ROS", key: "ros" },
-      { label: "Utilities", key: "utilities" },
+      { label: "Panels", key: "panels" },
+      { label: "WebViz", key: "webviz" },
       { label: "Debugging", key: "debugging" },
     ];
   },

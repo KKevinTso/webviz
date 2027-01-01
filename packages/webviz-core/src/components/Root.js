@@ -26,6 +26,7 @@ import PanelLayout from "webviz-core/src/components/PanelLayout";
 import PlaybackControls from "webviz-core/src/components/PlaybackControls";
 import PlayerManager from "webviz-core/src/components/PlayerManager";
 import ShortcutsModal from "webviz-core/src/components/ShortcutsModal";
+import StudioSidebar from "webviz-core/src/components/StudioSidebar";
 import { TinyConnectionPicker } from "webviz-core/src/components/TinyConnectionPicker";
 import Toolbar from "webviz-core/src/components/Toolbar";
 import withDragDropContext from "webviz-core/src/components/withDragDropContext";
@@ -93,7 +94,10 @@ function App({ importPanelLayout: importPanelLayoutProp }) {
                 </div>
               </Toolbar>
               <div className={cx(styles.layout, "PanelLayout-root")}>
-                <PanelLayout />
+                <StudioSidebar />
+                <div className={styles.panelArea}>
+                  <PanelLayout />
+                </div>
               </div>
               <div className={styles["playback-controls"]}>
                 <PlaybackControls />

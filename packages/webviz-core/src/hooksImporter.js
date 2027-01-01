@@ -41,30 +41,42 @@ export function panelsByCategory() {
   const { ndash } = require("webviz-core/src/util/entities");
   const Table = require("webviz-core/src/panels/Table").default;
 
-  const ros = [
-    { title: "2D Plot", component: TwoDimensionalPlot },
+  // Public local panel names. Existing WebViz panels are wired under those
+  // names. Panels that are not implemented yet stay in the catalog as
+  // unavailable instead of as empty stub panels.
+  const panels = [
     { title: "3D", component: ThreeDimensionalViz },
-    { title: "Audio", component: Audio },
-    { title: `Diagnostics ${ndash} Summary`, component: DiagnosticSummary },
-    { title: `Diagnostics ${ndash} Detail`, component: DiagnosticStatusPanel },
     { title: "Image", component: ImageViewPanel },
     { title: "Plot", component: Plot },
-    { title: "Publish", component: Publish },
-    { title: "Raw Messages", component: RawMessages },
-    { title: "rosout", component: Rosout },
     { title: "State Transitions", component: StateTransitions },
+    { title: "Raw Messages", component: RawMessages },
+    { title: "Map", notYetAvailable: true },
+    { title: "Log", component: Rosout },
+    { title: "Audio", component: Audio },
+    { title: "Data Source Info", component: SourceInfo },
+    { title: "Diagnostics", component: DiagnosticSummary },
+    { title: "Gauge", notYetAvailable: true },
+    { title: "Indicator", notYetAvailable: true },
+    { title: "Markdown", notYetAvailable: true },
+    { title: "Parameters", notYetAvailable: true },
+    { title: "Publish", component: Publish },
+    { title: "Service Call", notYetAvailable: true },
     { title: "Table", component: Table },
+    { title: "Teleop", notYetAvailable: true },
+    { title: "Transform Tree", notYetAvailable: true },
+    { title: "Topic Graph", notYetAvailable: true },
+    { title: "Tab", component: Tab },
+    { title: "Variable Slider", component: GlobalVariableSlider },
   ];
 
-  const utilities = [
+  const webviz = [
+    { title: "2D Plot", component: TwoDimensionalPlot },
+    { title: `Diagnostics ${ndash} Detail`, component: DiagnosticStatusPanel },
     { title: "Global Variables", component: GlobalVariables },
-    { title: "Global Variable Slider", component: GlobalVariableSlider },
     { title: "Global Variable Dropdown", component: GlobalVariableDropdown },
     { title: "Node Playground", component: NodePlayground },
     { title: "Notes", component: Note },
-    { title: "Tab", component: Tab },
     { title: "Webviz Internals", component: Internals },
-    { title: "Data Source Info", component: SourceInfo },
   ];
 
   const debugging = [
@@ -73,7 +85,7 @@ export function panelsByCategory() {
     { title: "Subscribe to List", component: SubscribeToList },
   ];
 
-  return { ros, utilities, debugging };
+  return { panels, webviz, debugging };
 }
 
 export function perPanelHooks() {
