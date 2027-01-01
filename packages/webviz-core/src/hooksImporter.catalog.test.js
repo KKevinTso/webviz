@@ -53,6 +53,7 @@ describe("panel catalog", () => {
       "Plot",
       "State Transitions",
       "Raw Messages",
+      "Map",
       "Log",
       "Audio",
       "Data Source Info",
@@ -64,7 +65,6 @@ describe("panel catalog", () => {
       "Variable Slider",
     ]);
     expect(unavailable.map((item) => item.title)).toEqual([
-      "Map",
       "Gauge",
       "Indicator",
       "Markdown",
@@ -90,6 +90,7 @@ describe("panel catalog", () => {
     expect(catalog.panels.find((item) => item.title === "3D").component.panelType).toBe("3D Panel");
     expect(catalog.panels.find((item) => item.title === "Transform Tree").component.panelType).toBe("TransformTree");
     expect(catalog.panels.find((item) => item.title === "Image").component.panelType).toBe("ImageViewPanel");
+    expect(catalog.panels.find((item) => item.title === "Map").component.panelType).toBe("Map");
     expect(catalog.panels.find((item) => item.title === "Variable Slider").component.panelType).toBe(
       "GlobalVariableSliderPanel"
     );

@@ -24,6 +24,7 @@ export function panelsByCategory() {
   const GlobalVariableDropdown = require("webviz-core/src/panels/GlobalVariableDropdown").default;
   const ImageViewPanel = require("webviz-core/src/panels/ImageView").default;
   const Internals = require("webviz-core/src/panels/Internals").default;
+  const MapPanel = require("webviz-core/src/panels/Map").default;
   const NodePlayground = require("webviz-core/src/panels/NodePlayground").default;
   const Note = require("webviz-core/src/panels/Note").default;
   const NumberOfRenders = require("webviz-core/src/panels/NumberOfRenders").default;
@@ -51,7 +52,7 @@ export function panelsByCategory() {
     { title: "Plot", component: Plot },
     { title: "State Transitions", component: StateTransitions },
     { title: "Raw Messages", component: RawMessages },
-    { title: "Map", notYetAvailable: true },
+    { title: "Map", component: MapPanel },
     { title: "Log", component: Rosout },
     { title: "Audio", component: Audio },
     { title: "Data Source Info", component: SourceInfo },
