@@ -8,6 +8,7 @@
 
 import { getExperimentalFeature } from "webviz-core/src/components/ExperimentalFeatures";
 import { CoreDataProviders } from "webviz-core/src/dataProviders/constants";
+import { fileHasMcapMagic } from "webviz-core/src/dataProviders/readLocalFileBytes";
 import type { DataProviderDescriptor } from "webviz-core/src/dataProviders/types";
 import { DISABLE_WORKERS_QUERY_KEY } from "webviz-core/src/util/globalConstants";
 
@@ -25,6 +26,23 @@ export function getLocalBagDescriptor(file: File): DataProviderDescriptor {
     args: { bagPath: { type: "file", file } },
     children: [],
   });
+}
+
+export function getLocalMcapDescriptor(file: File): DataProviderDescriptor {
+  return wrapInWorkerIfEnabled({
+    name: CoreDataProviders.McapDataProvider,
+    args: { mcapPath: { type: "file", file } },
+    children: [],
+  });
+}
+
+// Route by leading magic bytes so a .mcap file is never handed to the ROS bag reader,
+// and a bag renamed to .mcap still opens as a bag.
+export async function getLocalFileDescriptor(file: File): Promise<DataProviderDescriptor> {
+  if (await fileHasMcapMagic(file)) {
+    return getLocalMcapDescriptor(file);
+  }
+  return getLocalBagDescriptor(file);
 }
 
 export function getRemoteBagDescriptor(url: string, guid: ?string) {

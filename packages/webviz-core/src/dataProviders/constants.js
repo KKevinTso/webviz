@@ -8,6 +8,7 @@
 export const CoreDataProviders = {
   ApiCheckerDataProvider: "ApiCheckerDataProvider",
   BagDataProvider: "BagDataProvider",
+  McapDataProvider: "McapDataProvider",
   CombinedDataProvider: "CombinedDataProvider",
   IdbCacheReaderDataProvider: "IdbCacheReaderDataProvider",
   IdbCacheWriterDataProvider: "IdbCacheWriterDataProvider",

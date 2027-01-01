@@ -194,6 +194,11 @@ export type Topic = {|
   preloadable?: boolean,
   // For our respective NodePlayers to publish their nodes' input topics.
   inputTopics?: string[],
+  // Present for MCAP channels so Data Source Info can show encodings.
+  messageEncoding?: string,
+  schemaEncoding?: string,
+  // False when this slice cannot decode the channel payload yet.
+  decoded?: boolean,
 |};
 
 // A ROS-like message.

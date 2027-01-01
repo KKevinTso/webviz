@@ -42,10 +42,15 @@ const SCell = styled.div`
   overflow: hidden;
   font-size: 14px;
   line-height: 1.6;
-  width: 33%;
+  width: 25%;
   display: inline-block;
   padding: 2px 8px;
   white-space: nowrap;
+  vertical-align: top;
+`;
+
+const SEncodingCell = styled(SCell)`
+  white-space: normal;
 `;
 
 const SHeader = styled.div`
@@ -136,6 +141,17 @@ function SourceInfo(): Node {
                 <SCell>
                   {t.numMessages} msgs ({(t.numMessages / toSec(duration)).toFixed(2)} Hz)
                 </SCell>
+              ) : (
+                <SCell />
+              )}
+              {t.messageEncoding != null || t.schemaEncoding != null || t.decoded === false ? (
+                <SEncodingCell
+                  title={`message_encoding=${t.messageEncoding || "unknown"} schema_encoding=${t.schemaEncoding ||
+                    "unknown"}`}>
+                  {t.decoded === false
+                    ? `not decoded yet (${t.messageEncoding || "unknown"} / ${t.schemaEncoding || "unknown"})`
+                    : `${t.messageEncoding || "unknown"} / ${t.schemaEncoding || "unknown"}`}
+                </SEncodingCell>
               ) : (
                 <SCell />
               )}

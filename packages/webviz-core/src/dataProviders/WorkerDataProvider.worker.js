@@ -10,6 +10,7 @@ import ApiCheckerDataProvider from "webviz-core/src/dataProviders/ApiCheckerData
 import BagDataProvider from "webviz-core/src/dataProviders/BagDataProvider";
 import createGetDataProvider from "webviz-core/src/dataProviders/createGetDataProvider";
 import IdbCacheWriterDataProvider from "webviz-core/src/dataProviders/IdbCacheWriterDataProvider";
+import McapDataProvider from "webviz-core/src/dataProviders/McapDataProvider";
 import MeasureDataProvider from "webviz-core/src/dataProviders/MeasureDataProvider";
 import RpcDataProviderRemote from "webviz-core/src/dataProviders/RpcDataProviderRemote";
 import Rpc from "webviz-core/src/util/Rpc";
@@ -19,6 +20,7 @@ import Rpc from "webviz-core/src/util/Rpc";
 const getDataProvider = createGetDataProvider({
   ApiCheckerDataProvider,
   BagDataProvider,
+  McapDataProvider,
   MeasureDataProvider,
   IdbCacheWriterDataProvider,
 });

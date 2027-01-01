@@ -27,7 +27,7 @@ import { CoreDataProviders } from "webviz-core/src/dataProviders/constants";
 import { getRemoteBagGuid } from "webviz-core/src/dataProviders/getRemoteBagGuid";
 import { rootGetDataProvider } from "webviz-core/src/dataProviders/rootGetDataProvider";
 import {
-  getLocalBagDescriptor,
+  getLocalFileDescriptor,
   getRemoteBagDescriptor,
 } from "webviz-core/src/dataProviders/standardDataProviderDescriptors";
 import type { DataProviderDescriptor } from "webviz-core/src/dataProviders/types";
@@ -94,30 +94,34 @@ function buildPlayerFromDescriptor(childDescriptor: DataProviderDescriptor, init
 
 type PlayerDefinition = {| player: Player, inputDescription: React.Node |};
 
-function buildPlayerFromFiles(files: File[], initialMessageOrder: TimestampMethod): ?PlayerDefinition {
+async function buildPlayerFromFiles(files: File[], initialMessageOrder: TimestampMethod): Promise<?PlayerDefinition> {
   if (files.length === 0) {
     return undefined;
   } else if (files.length === 1) {
     return {
-      player: buildPlayerFromDescriptor(getLocalBagDescriptor(files[0]), initialMessageOrder),
+      player: buildPlayerFromDescriptor(await getLocalFileDescriptor(files[0]), initialMessageOrder),
       inputDescription: (
         <>
-          Using local bag file <code>{files[0].name}</code>.
+          Using local file <code>{files[0].name}</code>.
         </>
       ),
     };
   } else if (files.length === 2) {
+    const [firstDescriptor, secondDescriptor] = await Promise.all([
+      getLocalFileDescriptor(files[0]),
+      getLocalFileDescriptor(files[1]),
+    ]);
     return {
       player: buildPlayerFromDescriptor(
         {
           name: CoreDataProviders.CombinedDataProvider,
           args: {},
           children: [
-            getLocalBagDescriptor(files[0]),
+            firstDescriptor,
             {
               name: CoreDataProviders.RenameDataProvider,
               args: { topicMapping: { [$WEBVIZ_SOURCE_2]: { excludeTopics: [] } } },
-              children: [getLocalBagDescriptor(files[1])],
+              children: [secondDescriptor],
             },
           ],
         },
@@ -125,7 +129,7 @@ function buildPlayerFromFiles(files: File[], initialMessageOrder: TimestampMetho
       ),
       inputDescription: (
         <>
-          Using local bag files <code>{files[0].name}</code> and <code>{files[1].name}</code>.
+          Using local files <code>{files[0].name}</code> and <code>{files[1].name}</code>.
         </>
       ),
     };
@@ -296,7 +300,7 @@ function PlayerManager({
   return (
     <>
       <DocumentDropListener
-        filesSelected={({ files, shiftPressed }: { files: FileList | File[], shiftPressed: boolean }) => {
+        filesSelected={async ({ files, shiftPressed }: { files: FileList | File[], shiftPressed: boolean }) => {
           if (shiftPressed && usedFiles.current.length === 1) {
             usedFiles.current = [usedFiles.current[0], files[0]];
           } else if (files.length === 2) {
@@ -304,10 +308,14 @@ function PlayerManager({
           } else {
             usedFiles.current = [files[0]];
           }
-          setPlayer(buildPlayerFromFiles(usedFiles.current, getMessageOrder()));
+          try {
+            setPlayer(await buildPlayerFromFiles(usedFiles.current, getMessageOrder()));
+          } catch (error) {
+            sendNotification("Cannot open local file", error.stack || String(error), "user", "error");
+          }
         }}>
         <DropOverlay>
-          <div style={{ fontSize: "4em", marginBottom: "1em" }}>Drop a bag file to load it!</div>
+          <div style={{ fontSize: "4em", marginBottom: "1em" }}>Drop a bag or MCAP file to load it!</div>
           <div style={{ fontSize: "2em" }}>
             (hold SHIFT while dropping a second bag file to add it
             <br />
