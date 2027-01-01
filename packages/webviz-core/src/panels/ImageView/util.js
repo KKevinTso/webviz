@@ -9,6 +9,8 @@
 import clamp from "lodash/clamp";
 
 import CameraModel from "./CameraModel";
+import { isCameraInfoDatatype, isImageDatatype } from "./imageDatatypes";
+import { normalizeCameraInfo } from "./normalizeImage";
 import type { Topic, Message } from "webviz-core/src/players/types";
 import type { CameraInfo } from "webviz-core/src/types/Messages";
 
@@ -63,13 +65,27 @@ export function getRelatedMarkerTopics(enabledMarkerTopics: string[], availableM
   });
 }
 
-// get the sensor_msgs/CameraInfo topic associated with an image topic
-export function getCameraInfoTopic(imageTopic: string): ?string {
+// get the CameraInfo / CameraCalibration topic associated with an image topic
+export function getCameraInfoTopic(imageTopic: string, topics: $ReadOnlyArray<Topic> = []): ?string {
   const cameraNamespace = getCameraNamespace(imageTopic);
   if (cameraNamespace) {
-    return `${cameraNamespace}/camera_info`;
+    const preferred = `${cameraNamespace}/camera_info`;
+    if (!topics.length || topics.some((topic) => topic.name === preferred)) {
+      return preferred;
+    }
+    const match = topics.find(
+      (topic) =>
+        isCameraInfoDatatype(topic.datatype) &&
+        (topic.name.startsWith(`${cameraNamespace}/`) || topic.name === `${cameraNamespace}_info`)
+    );
+    return match ? match.name : preferred;
   }
-  return null;
+  const fallback = topics.find((topic) => isCameraInfoDatatype(topic.datatype));
+  return fallback ? fallback.name : null;
+}
+
+export function getImageTopics(topics: $ReadOnlyArray<Topic>): Topic[] {
+  return (topics ?? []).filter(({ datatype }) => isImageDatatype(datatype));
 }
 
 export function getCameraNamespace(topicName: string): ?string {
@@ -135,7 +151,7 @@ export function buildMarkerData(rawMarkerData: RawMarkerData): ?MarkerData {
     if (!cameraInfo) {
       return null;
     }
-    cameraModel = new CameraModel(cameraInfo);
+    cameraModel = new CameraModel(normalizeCameraInfo(cameraInfo));
   }
 
   // Markers can only be rendered if we know the original size of the image.

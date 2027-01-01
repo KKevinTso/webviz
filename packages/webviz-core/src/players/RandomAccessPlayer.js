@@ -109,6 +109,7 @@ export default class RandomAccessPlayer implements Player {
   _providerTopics: Topic[] = [];
   _providerTopicsByName: { [topicName: string]: Topic } = {};
   _providerDatatypes: RosDatatypes = {};
+  _fileMetadata: { [name: string]: { [key: string]: string } } = {};
   _metricsCollector: PlayerMetricsCollectorInterface;
   _initializing: boolean = true;
   _initialized: boolean = false;
@@ -223,7 +224,7 @@ export default class RandomAccessPlayer implements Player {
         },
         notifyPlayerManager: this._notifyPlayerManager,
       })
-      .then(({ start, end, topics, messageDefinitions, providesParsedMessages }) => {
+      .then(({ start, end, topics, messageDefinitions, providesParsedMessages, fileMetadata }) => {
         if (!providesParsedMessages) {
           throw new Error("Use ParseMessagesDataProvider to parse raw messages");
         }
@@ -241,6 +242,7 @@ export default class RandomAccessPlayer implements Player {
         this._providerTopicsByName = getTopicsByTopicName(this._providerTopics);
         this._providerDatatypes = parsedMessageDefinitions.datatypes;
         this._parsedMessageDefinitionsByTopic = parsedMessageDefinitions.parsedMessageDefinitionsByTopic;
+        this._fileMetadata = fileMetadata || {};
         this._initializing = false;
         this._reportInitialized();
 
@@ -339,6 +341,7 @@ export default class RandomAccessPlayer implements Player {
             datatypes: this._providerDatatypes,
             parsedMessageDefinitionsByTopic: this._parsedMessageDefinitionsByTopic,
             playerWarnings: NO_WARNINGS,
+            ...(Object.keys(this._fileMetadata).length ? { fileMetadata: this._fileMetadata } : {}),
           },
     };
 

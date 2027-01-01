@@ -59,6 +59,7 @@ describe("useDataSourceInfo", () => {
           capabilities: ["hello"],
           startTime: { sec: 0, nsec: 1 },
           playerId: "1",
+          fileMetadata: {},
         },
       ],
     ]);
@@ -85,6 +86,7 @@ describe("useDataSourceInfo", () => {
           capabilities: ["hello"],
           startTime: { sec: 0, nsec: 1 },
           playerId: "1",
+          fileMetadata: {},
         },
       ],
     ]);
@@ -102,6 +104,7 @@ describe("useDataSourceInfo", () => {
           capabilities: ["hello"],
           startTime: { sec: 0, nsec: 1 },
           playerId: "1",
+          fileMetadata: {},
         },
       ],
     ]);

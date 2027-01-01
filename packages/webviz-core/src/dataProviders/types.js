@@ -128,6 +128,8 @@ export type InitializationResult = {|
   // update the ApiCheckerDataProvider to enforce it.
   providesParsedMessages: boolean,
   messageDefinitions: MessageDefinitions,
+  // Optional recording-level metadata, such as MCAP `foxglove.raw_image_color_correction`.
+  fileMetadata?: { [name: string]: { [key: string]: string } },
 |};
 
 export type ExtensionPoint = {|

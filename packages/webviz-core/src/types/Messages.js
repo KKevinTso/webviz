@@ -374,7 +374,7 @@ type Roi = $ReadOnly<{|
   do_rectify: false,
 |}>;
 
-type DistortionModel = "plumb_bob" | "rational_polynomial";
+type DistortionModel = "plumb_bob" | "rational_polynomial" | "kannala_brandt" | "equidistant" | "fisheye62" | "";
 
 export type CameraInfo = $ReadOnly<{|
   width: number,

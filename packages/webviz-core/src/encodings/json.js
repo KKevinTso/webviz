@@ -91,6 +91,15 @@ function schemaType(schema: any, name: string, nested: Array<{ name: string, fie
   return "string";
 }
 
+function decodeBase64Bytes(text: string): Uint8Array {
+  const binary = typeof atob === "function" ? atob(text) : Buffer.from(text, "base64").toString("binary");
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 function defaultForField(field: RosMsgField, definitions: RosMsgDefinition[]): any {
   if (field.isArray) {
     return [];
@@ -119,6 +128,10 @@ function fillMessage(message: any, definition: RosMsgDefinition, definitions: Ro
     const current = filled[field.name];
     if (current == null) {
       filled[field.name] = defaultForField(field, definitions);
+      continue;
+    }
+    if (field.isArray && (field.type === "uint8" || field.type === "byte") && typeof current === "string") {
+      filled[field.name] = decodeBase64Bytes(current);
       continue;
     }
     if (field.isArray && Array.isArray(current) && field.isComplex) {

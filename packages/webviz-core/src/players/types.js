@@ -173,6 +173,9 @@ export type PlayerStateActiveData = {|
 
   // Used for communicating potential issues that surface during playback.
   playerWarnings: PlayerWarnings,
+
+  // Optional recording-level metadata from the data source, keyed by record name.
+  fileMetadata?: { [name: string]: { [key: string]: string } },
 |};
 
 // Represents a ROS topic, though the actual data does not need to come from a ROS system.
