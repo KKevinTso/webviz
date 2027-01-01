@@ -31,27 +31,25 @@ import BottomBar from "webviz-core/src/panels/NodePlayground/BottomBar";
 import Playground from "webviz-core/src/panels/NodePlayground/playground-icon.svg";
 import Sidebar from "webviz-core/src/panels/NodePlayground/Sidebar";
 import type { UserNodes } from "webviz-core/src/types/panels";
-import { DEFAULT_WEBVIZ_NODE_PREFIX } from "webviz-core/src/util/globalConstants";
+import { DEFAULT_USER_SCRIPT_PREFIX, DEFAULT_WEBVIZ_NODE_PREFIX } from "webviz-core/src/util/globalConstants";
 import { colors } from "webviz-core/src/util/sharedStyleConstants";
 
 const Editor = React.lazy(() =>
   import(/* webpackChunkName: "node-playground-editor" */ "webviz-core/src/panels/NodePlayground/Editor")
 );
 
-const skeletonBody = `import { Input, Messages } from "ros";
+const skeletonBody = `import { Input, Message } from "./types";
 
-type Output = {};
+type Output = { hello: string };
 type GlobalVariables = { id: number };
 
-export const inputs = [];
-export const output = "${DEFAULT_WEBVIZ_NODE_PREFIX}";
+export const inputs = ["/input/topic"];
+export const output = "${DEFAULT_USER_SCRIPT_PREFIX}output_topic";
 
 // Populate 'Input' with a parameter to properly type your inputs, e.g. 'Input<"/your_input_topic">'
-const publisher = (message: Input<>, globalVars: GlobalVariables): Output => {
-  return {};
-};
-
-export default publisher;`;
+export default function script(event: Input<"/input/topic">, globalVars: GlobalVariables): Output {
+  return { hello: "world!" };
+}`;
 
 type Config = {|
   selectedNodeId: ?string,
@@ -122,7 +120,7 @@ const WelcomeScreen = ({
     <SWelcomeScreen>
       <Playground />
       <TextContent>
-        Welcome to Node Playground! Get started by reading the{" "}
+        Welcome to User Scripts. Get started by reading the{" "}
         <a
           href=""
           onClick={(e) => {

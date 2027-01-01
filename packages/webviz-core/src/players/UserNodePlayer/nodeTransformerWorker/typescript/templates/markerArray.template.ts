@@ -1,13 +1,16 @@
-import { Input, Messages } from "ros";
+import { Input, Message } from "./types";
 import { Marker, MarkerTypes } from "./markers";
 
 type GlobalVariables = { id: number };
 
 export const inputs = [];
-export const output = "/webviz_node/";
+export const output = "/user_script/";
 
 // Populate 'Input' with a parameter to properly type your inputs, e.g. 'Input<"/your_input_topic">'
-const publisher = (message: Input<>, globalVars: GlobalVariables): Messages.visualization_msgs__MarkerArray => {
+export default function script(
+  message: Input<"/input/topic">,
+  globalVars: GlobalVariables
+): Message<"visualization_msgs/MarkerArray"> {
   const markers: Marker[] = [
     new Marker({
       /* e.g 'type: MarkerTypes.ARROW' */
@@ -16,6 +19,4 @@ const publisher = (message: Input<>, globalVars: GlobalVariables): Messages.visu
   return {
     markers,
   };
-};
-
-export default publisher;
+}

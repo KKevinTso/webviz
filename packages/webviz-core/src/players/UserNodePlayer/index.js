@@ -47,7 +47,11 @@ import type { UserNode, UserNodes } from "webviz-core/src/types/panels";
 import type { RosDatatypes } from "webviz-core/src/types/RosDatatypes";
 import { deepParse, getObjects, isBobject, wrapJsObject } from "webviz-core/src/util/binaryObjects";
 import { BobjectRpcSender } from "webviz-core/src/util/binaryObjects/BobjectRpc";
-import { DEFAULT_WEBVIZ_NODE_PREFIX, $WEBVIZ_SOURCE_2 } from "webviz-core/src/util/globalConstants";
+import {
+  DEFAULT_USER_SCRIPT_PREFIX,
+  DEFAULT_WEBVIZ_NODE_PREFIX,
+  $WEBVIZ_SOURCE_2,
+} from "webviz-core/src/util/globalConstants";
 import Rpc from "webviz-core/src/util/Rpc";
 import { setupMainThreadRpc } from "webviz-core/src/util/RpcMainThreadUtils";
 import type { TimestampMethod } from "webviz-core/src/util/time";
@@ -74,6 +78,11 @@ const rpcFromNewSharedWorker = (worker) => {
 export default class UserNodePlayer implements Player {
   _player: Player;
   _nodeRegistrations: NodeRegistration[] = [];
+  // Separate instances for range-loaded blocks so playback state is not mixed
+  // with Plot / State Transitions range transforms.
+  _rangeNodeRegistrations: NodeRegistration[] = [];
+  _rangeAugmentedBlocks: ?$ReadOnlyArray<?any> = null;
+  _rangeCacheSourceBlocks: ?$ReadOnlyArray<?any> = null;
   _subscriptions: SubscribePayload[] = [];
   _subscribedFormatByTopic: { [topic: string]: Set<"parsedMessages" | "bobjects"> } = {};
   _userNodes: UserNodes = {};
@@ -191,6 +200,111 @@ export default class UserNodePlayer implements Player {
 
   setGlobalVariables(globalVariables: GlobalVariables) {
     this._globalVariables = globalVariables;
+    this._rangeAugmentedBlocks = null;
+    this._rangeCacheSourceBlocks = null;
+  }
+
+  _isUserScriptTopic(topic: string): boolean {
+    if (
+      topic.startsWith(DEFAULT_WEBVIZ_NODE_PREFIX) ||
+      topic.startsWith(`${$WEBVIZ_SOURCE_2}${DEFAULT_WEBVIZ_NODE_PREFIX}`) ||
+      topic.startsWith(DEFAULT_USER_SCRIPT_PREFIX) ||
+      topic.startsWith(`${$WEBVIZ_SOURCE_2}${DEFAULT_USER_SCRIPT_PREFIX}`)
+    ) {
+      return true;
+    }
+    return (
+      this._nodeRegistrations.some((registration) => registration.output.name === topic) ||
+      this._rangeNodeRegistrations.some((registration) => registration.output.name === topic)
+    );
+  }
+
+  async _augmentMessageCacheBlocks(
+    blocks: $ReadOnlyArray<?any>,
+    datatypes: RosDatatypes,
+    globalVariables: GlobalVariables
+  ): Promise<$ReadOnlyArray<?any>> {
+    const subscribedRangeNodes = this._rangeNodeRegistrations.filter(
+      (registration) => this._subscribedFormatByTopic[registration.output.name]
+    );
+    if (!subscribedRangeNodes.length) {
+      return blocks;
+    }
+    if (this._rangeCacheSourceBlocks === blocks && this._rangeAugmentedBlocks) {
+      return this._rangeAugmentedBlocks;
+    }
+
+    const nextBlocks = blocks.slice();
+    for (const node of subscribedRangeNodes) {
+      const inputMessages = [];
+      const loadedIndexes = [];
+      for (let i = 0; i < blocks.length; ++i) {
+        const block = blocks[i];
+        if (!block) {
+          // Keep range instance state in log-time order: stop at the first hole.
+          break;
+        }
+        const missingInput = node.inputs.some((topic) => block.messagesByTopic[topic] === undefined);
+        if (missingInput) {
+          break;
+        }
+        loadedIndexes.push(i);
+        for (const topic of node.inputs) {
+          inputMessages.push(...block.messagesByTopic[topic]);
+        }
+      }
+      if (!loadedIndexes.length) {
+        continue;
+      }
+      inputMessages.sort((a, b) => TimeUtil.compare(a.receiveTime, b.receiveTime));
+      // Re-run the range instance from a clean state whenever the loaded blocks change.
+      node.terminate();
+      const outputMessages = await node.processMessages(inputMessages, datatypes, globalVariables);
+      const timeKey = (time) => `${time.sec}:${time.nsec}`;
+      const outputsByTime = new Map();
+      for (const message of outputMessages) {
+        const bobjectMessage = isBobject(message.message)
+          ? message
+          : {
+              topic: message.topic,
+              receiveTime: message.receiveTime,
+              message: wrapJsObject(datatypes, node.output.datatype, message.message),
+            };
+        const key = timeKey(bobjectMessage.receiveTime);
+        const existing = outputsByTime.get(key) || [];
+        existing.push(bobjectMessage);
+        outputsByTime.set(key, existing);
+      }
+      loadedIndexes.forEach((blockIndex) => {
+        const block = nextBlocks[blockIndex] || blocks[blockIndex];
+        const blockTimes = new Set();
+        for (const topic of node.inputs) {
+          for (const message of block.messagesByTopic[topic] || []) {
+            blockTimes.add(timeKey(message.receiveTime));
+          }
+        }
+        const blockOutputs = [];
+        for (const key of blockTimes) {
+          const matches = outputsByTime.get(key);
+          if (matches) {
+            blockOutputs.push(...matches);
+            outputsByTime.delete(key);
+          }
+        }
+        blockOutputs.sort((a, b) => TimeUtil.compare(a.receiveTime, b.receiveTime));
+        nextBlocks[blockIndex] = {
+          ...block,
+          messagesByTopic: {
+            ...block.messagesByTopic,
+            [node.output.name]: blockOutputs,
+          },
+        };
+      });
+    }
+
+    this._rangeCacheSourceBlocks = blocks;
+    this._rangeAugmentedBlocks = nextBlocks;
+    return nextBlocks;
   }
 
   // Called when userNode state is updated.
@@ -389,6 +503,11 @@ export default class UserNodePlayer implements Player {
     for (const nodeRegistration of this._nodeRegistrations) {
       nodeRegistration.terminate();
     }
+    for (const nodeRegistration of this._rangeNodeRegistrations) {
+      nodeRegistration.terminate();
+    }
+    this._rangeAugmentedBlocks = null;
+    this._rangeCacheSourceBlocks = null;
 
     const allNodeRegistrations = await Promise.all(
       Object.keys(this._userNodes).map(async (nodeId) => this._getNodeRegistration(nodeId, this._userNodes[nodeId]))
@@ -422,6 +541,41 @@ export default class UserNodePlayer implements Player {
     });
 
     this._nodeRegistrations = validNodeRegistrations;
+    const validNodeIds = new Set(validNodeRegistrations.map(({ nodeId }) => nodeId));
+    const rangeNodeRegistrations = [];
+    for (const nodeId of Object.keys(this._userNodes)) {
+      if (!validNodeIds.has(nodeId)) {
+        continue;
+      }
+      const nodeData = (await this._getNodeRegistration(nodeId, this._userNodes[nodeId]))[0]?.nodeData;
+      if (!nodeData) {
+        continue;
+      }
+      const rangeRegistration = this._createNodeRegistrationFromNodeData(nodeId, nodeData);
+      rangeNodeRegistrations.push(rangeRegistration);
+      if (nodeData.enableSecondSource) {
+        const outputTopic = joinTopics($WEBVIZ_SOURCE_2, nodeData.outputTopic);
+        const inputTopics = addTopicPrefix(nodeData.inputTopics, $WEBVIZ_SOURCE_2);
+        const nodeDataSourceTwo = { ...nodeData, inputTopics, outputTopic };
+        const rangeRegistrationTwoRaw = this._createNodeRegistrationFromNodeData(nodeId, nodeDataSourceTwo);
+        rangeNodeRegistrations.push({
+          ...rangeRegistrationTwoRaw,
+          processMessages: async (messages: Message[], datatypes: RosDatatypes, globalVariables: GlobalVariables) => {
+            const inputMessages = messages.map((m) => ({
+              ...m,
+              topic: m.topic.replace($WEBVIZ_SOURCE_2, ""),
+            }));
+            const originalMessages = await rangeRegistrationTwoRaw.processMessages(
+              inputMessages,
+              datatypes,
+              globalVariables
+            );
+            return originalMessages.map((m) => ({ ...m, topic: outputTopic }));
+          },
+        });
+      }
+    }
+    this._rangeNodeRegistrations = rangeNodeRegistrations;
     this._nodeRegistrations.forEach(({ nodeId }) => this._setUserNodeDiagnostics(nodeId, []));
 
     this._pendingResetWorkers = null;
@@ -483,8 +637,25 @@ export default class UserNodePlayer implements Player {
         this._nodeRegistrations
       );
 
+      let progress = playerState.progress;
+      if (progress?.messageCache?.blocks) {
+        const augmentedBlocks = await this._augmentMessageCacheBlocks(
+          progress.messageCache.blocks,
+          allDatatypes,
+          this._globalVariables
+        );
+        progress = {
+          ...progress,
+          messageCache: {
+            ...progress.messageCache,
+            blocks: augmentedBlocks,
+          },
+        };
+      }
+
       const newPlayerState = {
         ...playerState,
+        progress,
         activeData: {
           ...activeData,
           messages: parsedMessages,
@@ -494,6 +665,7 @@ export default class UserNodePlayer implements Player {
             this._nodeRegistrations.map((nodeRegistration) => ({
               ...nodeRegistration.output,
               inputTopics: nodeRegistration.inputs,
+              preloadable: true,
             }))
           ),
           datatypes: allDatatypes,
@@ -512,11 +684,7 @@ export default class UserNodePlayer implements Player {
     const realTopicSubscriptions: SubscribePayload[] = [];
     const nodeSubscriptions: SubscribePayload[] = [];
     for (const subscription of subscriptions) {
-      // For performance, only check topics that start with DEFAULT_WEBVIZ_NODE_PREFIX.
-      if (
-        !subscription.topic.startsWith(DEFAULT_WEBVIZ_NODE_PREFIX) &&
-        !subscription.topic.startsWith(`${$WEBVIZ_SOURCE_2}${DEFAULT_WEBVIZ_NODE_PREFIX}`)
-      ) {
+      if (!this._isUserScriptTopic(subscription.topic)) {
         realTopicSubscriptions.push(subscription);
         continue;
       }
@@ -554,6 +722,9 @@ export default class UserNodePlayer implements Player {
 
   close = () => {
     for (const nodeRegistration of this._nodeRegistrations) {
+      nodeRegistration.terminate();
+    }
+    for (const nodeRegistration of this._rangeNodeRegistrations) {
       nodeRegistration.terminate();
     }
     this._player.close();

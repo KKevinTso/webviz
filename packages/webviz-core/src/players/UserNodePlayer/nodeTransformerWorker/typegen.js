@@ -223,6 +223,12 @@ const generateRosLib = ({ topics, datatypes }: { topics: Topic[], datatypes: Ros
      * not compile on the newly formatted bag.
      */
     ${printer.printNode(ts.EmitHint.Unspecified, typedMessage, sourceFile)}
+
+    /**
+     * Message payload for a topic. Equivalent to looking up the topic in
+     * TopicsToMessageDefinition.
+     */
+    export type Message<T extends keyof TopicsToMessageDefinition> = TopicsToMessageDefinition[T];
   `;
 
   return result;

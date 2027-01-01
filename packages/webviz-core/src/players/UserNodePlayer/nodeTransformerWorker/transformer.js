@@ -123,7 +123,7 @@ export const getOutputTopic = (nodeData: NodeData): NodeData => {
   if (!outputTopic) {
     const error = {
       severity: DiagnosticSeverity.Error,
-      message: `Must include an output, e.g. export const output = "${DEFAULT_WEBVIZ_NODE_PREFIX}your_output_topic";`,
+      message: `Must include an output, e.g. export const output = "/user_script/your_output_topic";`,
       source: Sources.OutputTopicChecker,
       code: ErrorCodes.OutputTopicChecker.NO_OUTPUTS,
     };
@@ -141,10 +141,14 @@ export const getOutputTopic = (nodeData: NodeData): NodeData => {
 };
 
 export const validateInputTopics = (nodeData: NodeData, topics: Topic[]): NodeData => {
+  const otherScriptOutputs = new Set(
+    topics.filter((topic) => topic.inputTopics && topic.inputTopics.length).map((topic) => topic.name)
+  );
   const badInputTopic = nodeData.inputTopics.find(
     (topic) =>
       topic.startsWith(DEFAULT_WEBVIZ_NODE_PREFIX) ||
-      topic.startsWith(`${$WEBVIZ_SOURCE_2}${DEFAULT_WEBVIZ_NODE_PREFIX}`)
+      topic.startsWith(`${$WEBVIZ_SOURCE_2}${DEFAULT_WEBVIZ_NODE_PREFIX}`) ||
+      otherScriptOutputs.has(topic)
   );
   if (badInputTopic) {
     const error = {
@@ -206,16 +210,60 @@ export const checkForMultiSourceSupport = (nodeData: NodeData, topics: Topic[]):
 
 export const validateOutputTopic = (nodeData: NodeData): NodeData => {
   const { outputTopic } = nodeData;
-  if (!outputTopic.startsWith(DEFAULT_WEBVIZ_NODE_PREFIX)) {
+  // Public user scripts publish a new topic. Historical Node Playground outputs
+  // still start with `/webviz_node/` and remain valid.
+  if (!outputTopic.startsWith("/") || outputTopic === "/") {
     return {
       ...nodeData,
       diagnostics: [
         ...nodeData.diagnostics,
         {
           severity: DiagnosticSeverity.Error,
-          message: `Output "${outputTopic}" must start with "${DEFAULT_WEBVIZ_NODE_PREFIX}"`,
+          message: `Output "${outputTopic}" must be a topic name starting with "/"`,
           source: Sources.OutputTopicChecker,
           code: ErrorCodes.OutputTopicChecker.BAD_PREFIX,
+        },
+      ],
+    };
+  }
+  return nodeData;
+};
+
+export const validateNoThirdPartyImports = (nodeData: NodeData): NodeData => {
+  const importPattern = /(?:import|export)\s+(?:type\s+)?(?:[^'"\n]+from\s+)?["']([^"']+)["']/g;
+  const diagnostics = [];
+  let match;
+  while ((match = importPattern.exec(nodeData.sourceCode))) {
+    const specifier = match[1];
+    if (specifier === "ros" || specifier.startsWith("./") || specifier.startsWith("../")) {
+      continue;
+    }
+    diagnostics.push({
+      severity: DiagnosticSeverity.Error,
+      message: `Cannot import third-party package "${specifier}". User scripts may only import "ros" or local "./" utilities.`,
+      source: Sources.Typescript,
+      code: ErrorCodes.RUNTIME,
+    });
+  }
+  return {
+    ...nodeData,
+    diagnostics: [...nodeData.diagnostics, ...diagnostics],
+  };
+};
+
+export const validateOutputDoesNotReuseInput = (nodeData: NodeData): NodeData => {
+  if (nodeData.inputTopics.includes(nodeData.outputTopic)) {
+    return {
+      ...nodeData,
+      diagnostics: [
+        ...nodeData.diagnostics,
+        {
+          severity: DiagnosticSeverity.Error,
+          message: `Output "${
+            nodeData.outputTopic
+          }" cannot equal an input topic. User scripts must publish a new topic.`,
+          source: Sources.OutputTopicChecker,
+          code: ErrorCodes.OutputTopicChecker.NOT_UNIQUE,
         },
       ],
     };
@@ -228,7 +276,10 @@ export const validateOutputTopic = (nodeData: NodeData): NodeData => {
 // - Generate the AST
 // - Handle external libraries
 export const compile = (nodeData: NodeData): NodeData => {
-  const { sourceCode, rosLib } = nodeData;
+  const { rosLib } = nodeData;
+  // TypeScript 3.5 rejects imports that end in ".ts". Public user-script
+  // examples use `from "./types.ts"`, so strip the extension before compiling.
+  const sourceCode = nodeData.sourceCode.replace(/(from\s+["'])(\.[^"']+)\.tsx?(["'])/g, "$1$2$3");
 
   // If a node name does not start with a forward slash, the compiler host will
   // not be able to match the correct filename.
@@ -463,10 +514,12 @@ const transform = ({
   const transformer = compose(
     getOutputTopic,
     validateOutputTopic,
+    validateNoThirdPartyImports,
     compile,
     getInputTopics,
     checkForMultiSourceSupport,
     validateInputTopics,
+    validateOutputDoesNotReuseInput,
     extractDatatypes,
     extractGlobalVariables
   );

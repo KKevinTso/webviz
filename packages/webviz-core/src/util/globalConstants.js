@@ -32,6 +32,8 @@ export const FRAMELESS = "frameless";
 export const RADAR_POINT_CLOUD = "radarPointCloud";
 export const WRAPPED_POINT_CLOUD = "wrappedPointCloud";
 export const DEFAULT_WEBVIZ_NODE_PREFIX = "/webviz_node/";
+// New user scripts publish here by default. Historical layouts may still use `/webviz_node/`.
+export const DEFAULT_USER_SCRIPT_PREFIX = "/user_script/";
 
 export const $METADATA = "/metadata";
 export const $TF = "/tf";
