@@ -26,6 +26,42 @@ We have a [Slack workspace](https://github.com/cruise-automation/webviz/issues/4
 
 We have in-app help resources. Go to the [application](https://webviz.io/app/) and click the "?" icon in the top right. Each individual panel also has a "?" icon in its top right.
 
+## Running on Node 16 and newer
+
+This repository originally targeted Node 12 (static image) and Node 16 (CI). On npm 10, peer dependency resolution is strict, and Webpack 4 fails on Node 17+ with OpenSSL 3 (`ERR_OSSL_EVP_UNSUPPORTED`). The install and Webpack scripts below include the compatibility flags needed for that environment:
+
+- `npm run bootstrap` and `npm run install-ci` pass `--legacy-peer-deps` to the first `npm install` / `npm ci` as well as to Lerna.
+- `npm run build`, `npm run build-static-webviz`, `npm run webviz-dev`, and `npm run docs-dev` set `NODE_OPTIONS=--openssl-legacy-provider` so Webpack 4 can hash on OpenSSL 3.
+
+Keep those flags on current Node until the toolchain itself is upgraded.
+
+### Verified environment (slice 1)
+
+Verified on:
+
+- Node `v24.24.0`
+- npm `10.9.9`
+- OpenSSL `3.0.13`
+
+Commands and results:
+
+```sh
+npm run bootstrap              # succeeds; no peer ERESOLVE
+npm run build-static-webviz    # produces __static_webviz__/webvizCoreBundle.js
+npm run serve-static-webviz    # http://localhost:8080
+```
+
+Results on that environment:
+
+1. `npm run bootstrap` completed without a peer dependency `ERESOLVE`.
+2. `npm run build-static-webviz` completed and wrote `__static_webviz__/webvizCoreBundle.js`.
+3. `npm run serve-static-webviz` served the app shell at `http://localhost:8080`, including the default layout and playback bar.
+4. The built-in `?demo` URL `https://open-source-webviz-ui.s3.amazonaws.com/demo.bag` returned HTTP 403, so playback used the repository fixture `packages/webviz-core/public/fixtures/example.bag`. The bag was opened through the app file-drop input. The default layout showed Diagnostics Summary, rosout, and 3D. Play advanced the timestamp from `1396293887.943783943` to `1396293888.427567938`, pause held `1396293888.474893780`, and seek moved to `1396293904.093895197`.
+
+Chrome 159 also showed a top-level `ResizeObserver loop completed with undelivered notifications` banner. Playback controls remained usable.
+
+A shorter development loop is `npm run bootstrap`, then `npm run webviz-dev`.
+
 ## Running the static Webviz application
 
 We recommend using the [hosted version of Webviz](https://webviz.io/app/?demo), which can connect to your [rosbridge_server](http://wiki.ros.org/rosbridge_suite/Tutorials/RunningRosbridge) or stream in bag data from your S3/GCS bucket. This way you'll always use the latest version of Webviz.
@@ -43,10 +79,12 @@ docker run -p 8080:8080 cruise/webviz
 ### Building manually
 
 ```sh
-npm run bootstrap # install dependencies
+npm run bootstrap # install dependencies (uses --legacy-peer-deps)
 npm run build-static-webviz # generate static build in __static_webviz__
 npm run serve-static-webviz # serve static build on localhost:8080
 ```
+
+See [Running on Node 16 and newer](#running-on-node-16-and-newer) for the Node 24 verification notes.
 
 ## Recording videos
 
