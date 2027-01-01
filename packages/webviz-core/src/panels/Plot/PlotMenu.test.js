@@ -223,4 +223,19 @@ describe("PlotMenu", () => {
   it("works with data directly from getDatasetsAndTooltips", () => {
     expect(getCSVData(trackedObjectsDatasets, trackedObjectsTooltips, "timestamp")).toMatchSnapshot();
   });
+
+  it("uses each sampled message timestamp and skips range-gap points", () => {
+    const datasetsWithGap = [
+      {
+        ...datasetsSingleTopic[0],
+        data: [...data, { x: NaN, y: NaN }],
+      },
+    ];
+    const csv = getCSVData(datasetsWithGap, tooltips, "timestamp");
+    const rows = csv.split("\n");
+    expect(rows).toHaveLength(3); // header + 2 sampled messages
+    expect(rows[1]).toContain("1547062466.010664222");
+    expect(rows[2]).toContain("1547062466.031895218");
+    expect(rows[1]).not.toEqual(rows[2]);
+  });
 });

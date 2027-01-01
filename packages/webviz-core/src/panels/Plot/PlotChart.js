@@ -294,8 +294,8 @@ export function getDatasetsAndTooltips(
   xAxisPath?: BasePlotPath
 ): { datasets: DataSet[], tooltips: TimeBasedChartTooltipData[], pathsWithMismatchedDataLengths: string[] } {
   const datasetsAndTooltips = filterMap(paths, (path: PlotPath, index: number) => {
-    const yRanges = itemsByPath[path.value];
-    const xRanges = xAxisPath && itemsByPath[xAxisPath.value];
+    const yRanges = itemsByPath[path.value] || [];
+    const xRanges = xAxisPath && (itemsByPath[xAxisPath.value] || []);
     if (!path.enabled) {
       return null;
     } else if (!isReferenceLinePlotPathType(path)) {
