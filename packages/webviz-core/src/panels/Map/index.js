@@ -266,6 +266,7 @@ function MapPanel({ config, saveConfig }: Props) {
   const leafletRef = React.useRef<any>(null);
   const overlayRef = React.useRef<any>(null);
   const fittedRef = React.useRef(false);
+  const mapViewRef = React.useRef<?{| lat: number, lng: number, zoom: number |}>(null);
   const [mapReady, setMapReady] = React.useState(false);
   const [tileError, setTileError] = React.useState("");
 
@@ -296,7 +297,18 @@ function MapPanel({ config, saveConfig }: Props) {
       overlayRef.current = L.layerGroup().addTo(map);
       map.on("moveend", () => {
         const center = map.getCenter();
-        saveConfig({ centerLat: center.lat, centerLng: center.lng, zoom: map.getZoom() });
+        const nextZoom = map.getZoom();
+        const prev = mapViewRef.current;
+        if (
+          prev &&
+          Math.abs(prev.lat - center.lat) < 1e-7 &&
+          Math.abs(prev.lng - center.lng) < 1e-7 &&
+          prev.zoom === nextZoom
+        ) {
+          return;
+        }
+        mapViewRef.current = { lat: center.lat, lng: center.lng, zoom: nextZoom };
+        saveConfig({ centerLat: center.lat, centerLng: center.lng, zoom: nextZoom });
       });
       mapRef.current = map;
       setMapReady(true);
@@ -493,7 +505,10 @@ function MapPanel({ config, saveConfig }: Props) {
       );
       const followFix = last(followFixes);
       if (followFix) {
-        map.panTo([followFix.latitude, followFix.longitude], { animate: false });
+        const center = map.getCenter();
+        if (Math.abs(center.lat - followFix.latitude) > 1e-7 || Math.abs(center.lng - followFix.longitude) > 1e-7) {
+          map.panTo([followFix.latitude, followFix.longitude], { animate: false });
+        }
       }
     } else if (!fittedRef.current && bounds.length && config.centerLat == null) {
       map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16 });
@@ -801,6 +816,7 @@ function MapPanel({ config, saveConfig }: Props) {
                     <SLabel>
                       Seconds
                       <input
+                        data-test={`map-seconds-${topic}`}
                         type="number"
                         min="1"
                         value={topicConfig.seconds}
