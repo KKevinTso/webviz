@@ -156,6 +156,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
   _nextParameterRequestId: number = 1;
   _getAllParametersRequestId: ?string;
   _subscribedParameterNames: Set<string> = new Set();
+  _emptyProviderTimer: ?TimeoutID;
 
   constructor(url: string) {
     this._url = url;
@@ -198,6 +199,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
         this._parametersReady = false;
         this._getAllParametersRequestId = undefined;
         this._subscribedParameterNames = new Set();
+        this._clearEmptyProviderTimer();
         this._emitState();
         if (!this._closed) {
           setTimeout(this._open, 1000);
@@ -224,6 +226,21 @@ export default class FoxgloveWebsocketPlayer implements Player {
       return;
     }
     this._ws.send(bytes);
+  }
+
+  _clearEmptyProviderTimer() {
+    if (this._emptyProviderTimer) {
+      clearTimeout(this._emptyProviderTimer);
+      this._emptyProviderTimer = undefined;
+    }
+  }
+
+  _ensureEmptyProvider() {
+    if (this._providerTopics && this._providerDatatypes) {
+      return;
+    }
+    this._providerTopics = [];
+    this._providerDatatypes = EMPTY_DATATYPES;
   }
 
   _encodingForTopic(topic: string): ?string {
@@ -332,6 +349,8 @@ export default class FoxgloveWebsocketPlayer implements Player {
     if (this._supportsParameterSubscribe) {
       this._subscribeNewParameters();
     }
+    this._clearEmptyProviderTimer();
+    this._ensureEmptyProvider();
     this._emitState();
   }
 
@@ -386,13 +405,18 @@ export default class FoxgloveWebsocketPlayer implements Player {
       }
       this._syncPublishers();
       this._start = this._start || fromMillis(Date.now());
-      // A parameter-only server may never advertise channels. Leave initializing
-      // so the Parameters panel can read and set values.
-      if (!this._providerTopics) {
-        this._providerTopics = [];
-        this._providerDatatypes = EMPTY_DATATYPES;
-      }
       this._requestAllParameters();
+      // Wait for the first Advertise before publishing topics. Emitting an empty
+      // topic list here and then replacing it when channels arrive trips the
+      // "should not change often" warnings on a live publish server.
+      this._clearEmptyProviderTimer();
+      this._emptyProviderTimer = setTimeout(() => {
+        this._emptyProviderTimer = undefined;
+        if (!this._providerTopics) {
+          this._ensureEmptyProvider();
+          this._emitState();
+        }
+      }, 300);
       this._emitState();
       return;
     }
@@ -415,6 +439,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
           schemaEncoding: channel.schemaEncoding || "",
         });
       }
+      this._clearEmptyProviderTimer();
       this._refreshTopics();
       this.setSubscriptions(this._requestedSubscriptions);
       this._syncPublishers();
@@ -577,6 +602,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
 
   close() {
     this._closed = true;
+    this._clearEmptyProviderTimer();
     if (this._ws) {
       this._ws.close();
     }

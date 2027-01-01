@@ -127,6 +127,22 @@ describe("FoxgloveWebsocketPlayer parameters", () => {
     });
     await tick();
     expect(states[states.length - 1].capabilities).toContain("advertise");
+    expect(states[states.length - 1].activeData).toBeUndefined();
+
+    socket.receive({
+      op: "advertise",
+      channels: [
+        {
+          id: 1,
+          topic: "/cmd_vel",
+          encoding: "json",
+          schemaName: "geometry_msgs/Twist",
+          schema: "",
+        },
+      ],
+    });
+    await tick();
+    expect(states[states.length - 1].activeData.topics.map((topic) => topic.name)).toEqual(["/cmd_vel"]);
 
     player.setPublishers([{ topic: "/cmd_vel", datatype: "geometry_msgs/Twist" }]);
     const advertise = JSON.parse(
