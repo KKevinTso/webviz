@@ -418,7 +418,12 @@ export default class ImageCanvas extends React.Component<Props, State> {
       }
     } catch (error) {
       console.error(error);
-      sendNotification(`failed to decode image on ${image?.topic || ""}:`, "", "user", "error");
+      sendNotification(
+        `failed to decode image on ${image?.topic || ""}:`,
+        error && error.message ? error.message : String(error),
+        "user",
+        "error"
+      );
       this.setState({ error });
     } finally {
       onFinishImageRender();

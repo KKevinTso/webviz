@@ -553,12 +553,19 @@ function ImageView(props: Props) {
 
   const imageMessage = parsedFrame?.[cameraTopic];
   const lastImageMessageRef = React.useRef(imageMessage);
+  const lastImageTopicRef = React.useRef(cameraTopic);
+  if (lastImageTopicRef.current !== cameraTopic) {
+    // A message from the previous topic must not be decoded with the new topic datatype.
+    lastImageMessageRef.current = undefined;
+    lastImageTopicRef.current = cameraTopic;
+  }
   if (imageMessage) {
     lastImageMessageRef.current = imageMessage;
   }
   // Keep the last image message, if it exists, to render on the ImageCanvas.
   // Improve perf by hiding the ImageCanvas while seeking, instead of unmounting and remounting it.
-  const imageMessageToRender = imageMessage || lastImageMessageRef.current;
+  const imageMessageToRender =
+    imageMessage || (lastImageMessageRef.current?.topic === cameraTopic ? lastImageMessageRef.current : undefined);
 
   const { pauseFrame } = useMessagePipeline(
     useCallback((messagePipeline) => ({ pauseFrame: messagePipeline.pauseFrame }), [])

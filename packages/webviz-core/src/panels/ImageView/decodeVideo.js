@@ -6,6 +6,7 @@
 //  found in the LICENSE file in the root directory of this source tree.
 //  You may not use this file except in compliance with the License.
 
+import HevcSoftwareDecoder from "./decodeHevcSoftware";
 import { compressedFormatToken } from "./imageDatatypes";
 
 const START_CODE = [0, 0, 1];
@@ -90,19 +91,27 @@ function videoDecoderAvailable(): boolean {
 
 export default class VideoFrameDecoder {
   _decoder: any = null;
+  _softwareHevc: any = null;
   _format: string = "";
   _pending: any = null;
   _lastFrame: any = null;
   lastError: ?string = null;
 
   async decode(format: string, data: Uint8Array, timestampMicros: number): Promise<?ImageBitmap> {
-    if (!videoDecoderAvailable()) {
-      throw new Error("This browser does not support WebCodecs VideoDecoder");
-    }
     const token = compressedFormatToken(format);
     if (this._format !== token) {
       this.reset();
       this._format = token;
+    }
+    if (token === "h265") {
+      const webCodecsFrame = await this._tryWebCodecs(token, data, timestampMicros);
+      if (webCodecsFrame) {
+        return webCodecsFrame;
+      }
+      return this._decodeHevcSoftware(data);
+    }
+    if (!videoDecoderAvailable()) {
+      throw new Error("This browser does not support WebCodecs VideoDecoder");
     }
     if (!this._decoder) {
       if (!isKeyFrame(token, data) && token !== "vp9" && token !== "av1") {
@@ -119,6 +128,59 @@ export default class VideoFrameDecoder {
       this._lastFrame = frame;
     }
     return this._lastFrame;
+  }
+
+  async _tryWebCodecs(token: string, data: Uint8Array, timestampMicros: number): Promise<?ImageBitmap> {
+    if (!videoDecoderAvailable()) {
+      return null;
+    }
+    try {
+      if (!this._decoder) {
+        if (!isKeyFrame(token, data)) {
+          this.lastError = "Waiting for a video keyframe";
+          return this._lastFrame;
+        }
+        const config = codecConfig(token, data);
+        const support = await self.VideoDecoder.isConfigSupported(config);
+        if (!support || !support.supported) {
+          return null;
+        }
+        await this._configure(token, data);
+      }
+      const frame = await this._decodeChunk(token, data, timestampMicros);
+      if (frame) {
+        if (this._lastFrame && this._lastFrame.close) {
+          this._lastFrame.close();
+        }
+        this._lastFrame = frame;
+      }
+      return this._lastFrame;
+    } catch (error) {
+      this.lastError = error && error.message ? error.message : String(error);
+      if (this._decoder) {
+        try {
+          this._decoder.close();
+        } catch (closeError) {
+          // Decoder may already be closed after an error.
+        }
+        this._decoder = null;
+      }
+      return null;
+    }
+  }
+
+  async _decodeHevcSoftware(data: Uint8Array): Promise<ImageBitmap> {
+    if (!this._softwareHevc) {
+      this._softwareHevc = new HevcSoftwareDecoder();
+    }
+    const imageData = await this._softwareHevc.decode(data);
+    const bitmap = await self.createImageBitmap(imageData);
+    if (this._lastFrame && this._lastFrame.close) {
+      this._lastFrame.close();
+    }
+    this._lastFrame = bitmap;
+    this.lastError = null;
+    return bitmap;
   }
 
   async _configure(format: string, data: Uint8Array) {
@@ -187,6 +249,10 @@ export default class VideoFrameDecoder {
       }
     }
     this._decoder = null;
+    if (this._softwareHevc) {
+      this._softwareHevc.reset();
+      this._softwareHevc = null;
+    }
     this._pending = null;
     if (this._lastFrame && this._lastFrame.close) {
       this._lastFrame.close();
