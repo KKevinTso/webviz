@@ -112,6 +112,9 @@ export default class ExtensionPlayer implements Player {
   setParameters(parameters: $ReadOnlyArray<any>) {
     this._player.setParameters(parameters);
   }
+  callService(request: any): Promise<any> {
+    return this._player.callService(request);
+  }
   startPlayback() {
     this._player.startPlayback();
   }

@@ -397,6 +397,10 @@ export default class AutomatedRunPlayer implements Player {
 
   setParameters(_parameters: $ReadOnlyArray<any>) {}
 
+  callService(_request: any): Promise<any> {
+    return Promise.reject(new Error("Service calls are not supported in AutomatedRunPlayer"));
+  }
+
   close() {
     console.warn(`close: Unsupported in AutomatedRunPlayer`);
   }

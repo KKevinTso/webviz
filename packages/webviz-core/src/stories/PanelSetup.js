@@ -41,6 +41,7 @@ export type Fixture = {|
   activeData?: $Shape<PlayerStateActiveData>,
   getParameters?: ($ReadOnlyArray<string>) => void,
   setParameters?: ($ReadOnlyArray<any>) => void,
+  callService?: (any) => Promise<any>,
   publish?: (any) => void,
   progress?: Progress,
   datatypes?: RosDatatypes,
@@ -188,6 +189,7 @@ export default class PanelSetup extends React.PureComponent<Props, State> {
       progress,
       getParameters,
       setParameters,
+      callService,
       publish,
     } = this.props.fixture;
     let dTypes = datatypes;
@@ -223,6 +225,7 @@ export default class PanelSetup extends React.PureComponent<Props, State> {
           progress={progress}
           getParameters={getParameters}
           setParameters={setParameters}
+          callService={callService}
           publish={publish}
           store={this.state.store}>
           {this.props.children}

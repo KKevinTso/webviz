@@ -651,6 +651,10 @@ export default class RandomAccessPlayer implements Player {
 
   setParameters(_parameters: $ReadOnlyArray<any>) {}
 
+  callService(_request: any): Promise<any> {
+    return Promise.reject(new Error("Service calls are not supported for recorded files."));
+  }
+
   close() {
     this._isPlaying = false;
     this._closed = true;

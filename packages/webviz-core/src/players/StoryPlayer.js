@@ -127,6 +127,7 @@ export default class StoryPlayer implements Player {
   publish = () => {};
   getParameters = (_parameterNames: $ReadOnlyArray<string>) => {};
   setParameters = (_parameters: $ReadOnlyArray<any>) => {};
+  callService = (_request: any) => Promise.reject(new Error("Service calls are not supported."));
   startPlayback = () => {};
   pausePlayback = () => {};
   setPlaybackSpeed = () => {};

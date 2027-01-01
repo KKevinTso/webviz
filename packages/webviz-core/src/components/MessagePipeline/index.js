@@ -59,6 +59,7 @@ export type MessagePipelineContext = {|
   publish(request: PublishPayload): void,
   getParameters(parameterNames: $ReadOnlyArray<string>): void,
   setParameters(parameters: $ReadOnlyArray<any>): void,
+  callService(request: any): Promise<any>,
   startPlayback(): void,
   pausePlayback(): void,
   setPlaybackSpeed(speed: number): void,
@@ -256,6 +257,11 @@ export function MessagePipelineProvider({ children, player, globalVariables = {}
     (parameters: $ReadOnlyArray<any>) => (player ? player.setParameters(parameters) : undefined),
     [player]
   );
+  const callService = useCallback(
+    (request: any) =>
+      player ? player.callService(request) : Promise.reject(new Error("No player is connected for service calls.")),
+    [player]
+  );
   const startPlayback = useCallback(() => (player ? player.startPlayback() : undefined), [player]);
   const pausePlayback = useCallback(() => (player ? player.pausePlayback() : undefined), [player]);
   const setPlaybackSpeed = useCallback((speed: number) => (player ? player.setPlaybackSpeed(speed) : undefined), [
@@ -302,6 +308,7 @@ export function MessagePipelineProvider({ children, player, globalVariables = {}
         publish,
         getParameters,
         setParameters,
+        callService,
         startPlayback,
         pausePlayback,
         setPlaybackSpeed,
@@ -333,6 +340,7 @@ export function MockMessagePipelineProvider(props: {|
   setSubscriptions?: (string, SubscribePayload[]) => void,
   getParameters?: ($ReadOnlyArray<string>) => void,
   setParameters?: ($ReadOnlyArray<any>) => void,
+  callService?: (any) => Promise<any>,
   publish?: (any) => void,
   noActiveData?: boolean,
   showInitializing?: boolean,
@@ -435,6 +443,7 @@ export function MockMessagePipelineProvider(props: {|
             publish: props.publish || ((_) => {}),
             getParameters: props.getParameters || ((_) => {}),
             setParameters: props.setParameters || ((_) => {}),
+            callService: props.callService || (() => Promise.reject(new Error("Service calls are not supported."))),
             startPlayback: props.startPlayback || (() => {}),
             pausePlayback: props.pausePlayback || (() => {}),
             setPlaybackSpeed: (_) => {},

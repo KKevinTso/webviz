@@ -62,6 +62,10 @@ export interface Player {
   // If the Player supports parameters, publish parameter updates back to the source.
   setParameters(parameters: $ReadOnlyArray<Parameter>): void;
 
+  // If the Player supports service calls (i.e. PlayerState#capabilities contains
+  // PlayerCapabilities.callService), call a live service and return its response.
+  callService(request: ServiceCallPayload): Promise<any>;
+
   // Basic playback controls.
   startPlayback(): void;
   pausePlayback(): void;
@@ -190,6 +194,28 @@ export type PlayerStateActiveData = {|
 
   // True after the first parameter list has been received from a live source.
   parametersReady?: boolean,
+
+  // Live services advertised by a source that supports service calls.
+  services?: $ReadOnlyArray<ServiceInfo>,
+|};
+
+export type ServiceInfo = {|
+  id: number,
+  name: string,
+  type: string,
+  requestEncoding?: string,
+  requestSchemaName?: string,
+  requestSchemaEncoding?: string,
+  requestSchema?: string,
+  responseEncoding?: string,
+  responseSchemaName?: string,
+  responseSchemaEncoding?: string,
+  responseSchema?: string,
+|};
+
+export type ServiceCallPayload = {|
+  service: string,
+  payload: any,
 |};
 
 // Represents a ROS topic, though the actual data does not need to come from a ROS system.
@@ -344,6 +370,9 @@ export const PlayerCapabilities = {
 
   // Subscribing to live parameter updates.
   parametersSubscribe: "parametersSubscribe",
+
+  // Calling services on a live source that supports them.
+  callService: "callService",
 };
 
 // A metrics collector is an interface passed into a `Player`, which will get called when certain

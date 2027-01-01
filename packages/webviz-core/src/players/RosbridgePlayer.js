@@ -24,6 +24,8 @@ import {
   type SubscribePayload,
   type Topic,
   type ParsedMessageDefinitionsByTopic,
+  type ServiceCallPayload,
+  type ServiceInfo,
 } from "webviz-core/src/players/types";
 import type { RosDatatypes } from "webviz-core/src/types/RosDatatypes";
 import { objectValues } from "webviz-core/src/util";
@@ -39,7 +41,8 @@ import "roslib/build/roslib";
 
 const ROSLIB = window.ROSLIB;
 
-const capabilities = [PlayerCapabilities.advertise];
+const disconnectedCapabilities = [PlayerCapabilities.advertise];
+const connectedCapabilities = [PlayerCapabilities.advertise, PlayerCapabilities.callService];
 const NO_WARNINGS = Object.freeze({});
 
 // Connects to `rosbridge_server` instance using `roslibjs`. Currently doesn't support seeking or
@@ -67,6 +70,7 @@ export default class RosbridgePlayer implements Player {
   _bobjectTopics: Set<string> = new Set();
   _parsedTopics: Set<string> = new Set();
   _receivedBytes: number = 0;
+  _services: ServiceInfo[] = [];
 
   constructor(url: string) {
     this._url = url;
@@ -117,6 +121,7 @@ export default class RosbridgePlayer implements Player {
       }
       rosClient.close();
       delete this._rosClient;
+      this._services = [];
       this._emitState();
 
       // Try connecting again.
@@ -179,6 +184,7 @@ export default class RosbridgePlayer implements Player {
 
       // Try subscribing again, since we might now be able to subscribe to some new topics.
       this.setSubscriptions(this._requestedSubscriptions);
+      this._requestServices();
       this._emitState();
     } catch (error) {
       sendNotification("Error in fetching topics and datatypes", error, "app", "error");
@@ -200,7 +206,7 @@ export default class RosbridgePlayer implements Player {
         showSpinner: true,
         showInitializing: !!this._rosClient,
         progress: {},
-        capabilities,
+        capabilities: this._rosClient ? connectedCapabilities : disconnectedCapabilities,
         playerId: this._id,
         activeData: undefined,
       });
@@ -219,7 +225,7 @@ export default class RosbridgePlayer implements Player {
       showSpinner: !this._rosClient,
       showInitializing: false,
       progress: {},
-      capabilities,
+      capabilities: this._rosClient ? connectedCapabilities : disconnectedCapabilities,
       playerId: this._id,
 
       activeData: {
@@ -239,9 +245,43 @@ export default class RosbridgePlayer implements Player {
         datatypes: _providerDatatypes,
         parsedMessageDefinitionsByTopic: this._parsedMessageDefinitionsByTopic,
         playerWarnings: NO_WARNINGS,
+        services: this._services,
       },
     });
   });
+
+  _requestServices = () => {
+    const rosClient = this._rosClient;
+    if (!rosClient || this._closed || typeof rosClient.getServices !== "function") {
+      return;
+    }
+    rosClient.getServices(
+      (serviceNames) => {
+        const names = Array.isArray(serviceNames) ? serviceNames.slice().sort() : [];
+        const apply = (services: ServiceInfo[]) => {
+          this._services = services;
+          this._emitState();
+        };
+        if (typeof rosClient.getServiceType !== "function" || names.length === 0) {
+          apply(names.map((name, index) => ({ id: index + 1, name, type: "" })));
+          return;
+        }
+        Promise.all(
+          names.map(
+            (name, index) =>
+              new Promise((resolve) => {
+                rosClient.getServiceType(
+                  name,
+                  (type) => resolve({ id: index + 1, name, type: type || "" }),
+                  () => resolve({ id: index + 1, name, type: "" })
+                );
+              })
+          )
+        ).then((services) => apply(((services: any): ServiceInfo[])));
+      },
+      () => {}
+    );
+  };
 
   setListener(listener: (PlayerState) => Promise<void>) {
     this._listener = listener;
@@ -360,4 +400,28 @@ export default class RosbridgePlayer implements Player {
   setMessageOrder() {}
   getParameters(_parameterNames: $ReadOnlyArray<string>) {}
   setParameters(_parameters: $ReadOnlyArray<any>) {}
+  callService(request: ServiceCallPayload): Promise<any> {
+    const rosClient = this._rosClient;
+    if (!rosClient) {
+      return Promise.reject(new Error("Rosbridge is not connected."));
+    }
+    const advertised = this._services.find((item) => item.name === request.service);
+    const service = new ROSLIB.Service({
+      ros: rosClient,
+      name: request.service,
+      serviceType: advertised ? advertised.type : "",
+    });
+    return new Promise((resolve, reject) => {
+      service.callService(
+        request.payload,
+        (result) => resolve(result),
+        (error) =>
+          reject(
+            new Error(
+              typeof error === "string" ? error : error && error.message ? error.message : "Service call failed"
+            )
+          )
+      );
+    });
+  }
 }

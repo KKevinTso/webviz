@@ -51,6 +51,7 @@ describe("MessagePipelineProvider/MessagePipelineConsumer", () => {
           publish: expect.any(Function),
           getParameters: expect.any(Function),
           setParameters: expect.any(Function),
+          callService: expect.any(Function),
           startPlayback: expect.any(Function),
           pausePlayback: expect.any(Function),
           setPlaybackSpeed: expect.any(Function),
@@ -411,6 +412,7 @@ describe("MessagePipelineProvider/MessagePipelineConsumer", () => {
             context.publish({ topic: "/foo", msg: {} });
             context.getParameters([]);
             context.setParameters([]);
+            context.callService({ service: "/foo", payload: {} }).catch(() => {});
             return null;
           }}
         </MessagePipelineConsumer>

@@ -51,6 +51,12 @@ class FakeWebSocket {
       this.onmessage({ data: JSON.stringify(message) });
     }
   }
+
+  receiveBinary(bytes: Uint8Array) {
+    if (this.onmessage) {
+      this.onmessage({ data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+    }
+  }
 }
 
 describe("FoxgloveWebsocketPlayer parameters", () => {
@@ -161,6 +167,71 @@ describe("FoxgloveWebsocketPlayer parameters", () => {
     const payload = JSON.parse(new TextDecoder().decode(frame.subarray(5)));
     expect(payload.linear.x).toBe(1.5);
     expect(payload.angular.z).toBe(0.2);
+    player.close();
+  });
+
+  it("lists advertised services and returns a live service response", async () => {
+    const player = new FoxgloveWebsocketPlayer("ws://localhost:8765");
+    const states = [];
+    player.setListener(async (state) => {
+      states.push(state);
+    });
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.receive({
+      op: "serverInfo",
+      name: "service-test",
+      capabilities: ["services"],
+      supportedEncodings: ["json"],
+    });
+    socket.receive({
+      op: "advertiseServices",
+      services: [
+        {
+          id: 4,
+          name: "/add",
+          type: "example/Add",
+          request: {
+            encoding: "json",
+            schemaName: "AddRequest",
+            schemaEncoding: "jsonschema",
+            schema: JSON.stringify({ type: "object", properties: { a: { type: "number" }, b: { type: "number" } } }),
+          },
+          response: {
+            encoding: "json",
+            schemaName: "AddResponse",
+            schemaEncoding: "jsonschema",
+            schema: JSON.stringify({ type: "object", properties: { sum: { type: "number" } } }),
+          },
+        },
+      ],
+    });
+    await tick();
+    expect(states[states.length - 1].capabilities).toContain("callService");
+
+    const pending = player.callService({ service: "/add", payload: { a: 2, b: 3 } });
+    const frame = socket.sent.find((item) => item instanceof Uint8Array);
+    expect(frame).toBeTruthy();
+    expect(frame[0]).toBe(0x02);
+    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+    expect(view.getUint32(1, true)).toBe(4);
+    const callId = view.getUint32(5, true);
+    const encodingLength = view.getUint32(9, true);
+    const requestPayload = JSON.parse(new TextDecoder().decode(frame.subarray(13 + encodingLength)));
+    expect(requestPayload).toEqual({ a: 2, b: 3 });
+
+    const encoding = new TextEncoder().encode("json");
+    const responsePayload = new TextEncoder().encode(JSON.stringify({ sum: 5, a: 2, b: 3 }));
+    const response = new Uint8Array(13 + encoding.byteLength + responsePayload.byteLength);
+    response[0] = 0x03;
+    const responseView = new DataView(response.buffer);
+    responseView.setUint32(1, 4, true);
+    responseView.setUint32(5, callId, true);
+    responseView.setUint32(9, encoding.byteLength, true);
+    response.set(encoding, 13);
+    response.set(responsePayload, 13 + encoding.byteLength);
+    socket.receiveBinary(response);
+    await expect(pending).resolves.toEqual({ sum: 5, a: 2, b: 3 });
     player.close();
   });
 });

@@ -148,6 +148,7 @@ export default class OrderedStampPlayer implements Player {
   publish = (request: PublishPayload) => this._player.publish(request);
   getParameters = (parameterNames: $ReadOnlyArray<string>) => this._player.getParameters(parameterNames);
   setParameters = (parameters: $ReadOnlyArray<any>) => this._player.setParameters(parameters);
+  callService = (request: any) => this._player.callService(request);
   startPlayback = () => this._player.startPlayback();
   pausePlayback = () => this._player.pausePlayback();
   setPlaybackSpeed = (speed: number) => this._player.setPlaybackSpeed(speed);

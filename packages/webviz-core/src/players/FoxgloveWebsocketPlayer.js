@@ -22,6 +22,13 @@ import {
   encodePublishPayload,
 } from "webviz-core/src/players/foxglovePublish";
 import {
+  decodeServicePayload,
+  definitionForServicePayload,
+  normalizeAdvertisedService,
+  parseServiceCallResponse,
+  serviceCallRequestFrame,
+} from "webviz-core/src/players/foxgloveServiceCall";
+import {
   type AdvertisePayload,
   type BobjectMessage,
   type Message,
@@ -30,6 +37,8 @@ import {
   PlayerCapabilities,
   type PlayerState,
   type PublishPayload,
+  type ServiceCallPayload,
+  type ServiceInfo,
   type SubscribePayload,
   type Topic,
   type ParsedMessageDefinitionsByTopic,
@@ -147,7 +156,11 @@ export default class FoxgloveWebsocketPlayer implements Player {
   _supportsParameters: boolean = false;
   _supportsParameterSubscribe: boolean = false;
   _supportsClientPublish: boolean = false;
+  _supportsServices: boolean = false;
   _supportedEncodings: string[] = [];
+  _servicesById: Map<number, ServiceInfo> = new Map();
+  _nextCallId: number = 1;
+  _pendingCalls: Map<number, {| resolve: (any) => void, reject: (Error) => void, service: ServiceInfo |}> = new Map();
   _requestedPublishers: AdvertisePayload[] = [];
   _clientChannelsByTopic: Map<string, ClientChannel> = new Map();
   _nextClientChannelId: number = 1;
@@ -193,8 +206,11 @@ export default class FoxgloveWebsocketPlayer implements Player {
         this._supportsParameters = false;
         this._supportsParameterSubscribe = false;
         this._supportsClientPublish = false;
+        this._supportsServices = false;
         this._supportedEncodings = [];
         this._clientChannelsByTopic = new Map();
+        this._servicesById = new Map();
+        this._rejectPendingCalls("Foxglove WebSocket connection closed");
         this._parametersByName = new Map();
         this._parametersReady = false;
         this._getAllParametersRequestId = undefined;
@@ -319,6 +335,48 @@ export default class FoxgloveWebsocketPlayer implements Player {
     return Array.from(this._parametersByName.values()).sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  _serviceList(): ServiceInfo[] {
+    return Array.from(this._servicesById.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  _rejectPendingCalls(message: string) {
+    for (const pending of this._pendingCalls.values()) {
+      pending.reject(new Error(message));
+    }
+    this._pendingCalls = new Map();
+  }
+
+  _handleServiceResponse(bytes: Uint8Array) {
+    const parsed = parseServiceCallResponse(bytes);
+    if (!parsed) {
+      return;
+    }
+    const pending = this._pendingCalls.get(parsed.callId);
+    if (!pending) {
+      return;
+    }
+    this._pendingCalls.delete(parsed.callId);
+    try {
+      const definition = definitionForServicePayload(
+        parsed.encoding,
+        pending.service.responseSchemaEncoding || "",
+        pending.service.responseSchema || "",
+        pending.service.responseSchemaName || ""
+      );
+      pending.resolve(
+        decodeServicePayload(
+          parsed.encoding,
+          parsed.payload,
+          definition,
+          pending.service.responseSchemaName || "",
+          pending.service.responseSchema || ""
+        )
+      );
+    } catch (error) {
+      pending.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
   _normalizeParameter(raw: any): ?Parameter {
     if (!raw || typeof raw.name !== "string" || raw.name.length === 0) {
       return undefined;
@@ -389,6 +447,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
       this._supportsParameters = serverCapabilities.includes("parameters");
       this._supportsParameterSubscribe = serverCapabilities.includes("parametersSubscribe");
       this._supportsClientPublish = serverCapabilities.includes("clientPublish");
+      this._supportsServices = serverCapabilities.includes("services");
       this._supportedEncodings =
         Array.isArray(message.supportedEncodings) && message.supportedEncodings.length > 0
           ? message.supportedEncodings.slice()
@@ -402,6 +461,9 @@ export default class FoxgloveWebsocketPlayer implements Player {
       }
       if (this._supportsParameterSubscribe) {
         this._capabilities.push(PlayerCapabilities.parametersSubscribe);
+      }
+      if (this._supportsServices) {
+        this._capabilities.push(PlayerCapabilities.callService);
       }
       this._syncPublishers();
       this._start = this._start || fromMillis(Date.now());
@@ -452,6 +514,31 @@ export default class FoxgloveWebsocketPlayer implements Player {
       this._refreshTopics();
       return;
     }
+    if (message.op === "advertiseServices") {
+      for (const raw of message.services || []) {
+        const service = normalizeAdvertisedService(raw);
+        if (service) {
+          this._servicesById.set(service.id, service);
+        }
+      }
+      this._emitState();
+      return;
+    }
+    if (message.op === "unadvertiseServices") {
+      for (const id of message.serviceIds || []) {
+        this._servicesById.delete(id);
+      }
+      this._emitState();
+      return;
+    }
+    if (message.op === "serviceCallFailure") {
+      const pending = this._pendingCalls.get(message.callId);
+      if (pending) {
+        this._pendingCalls.delete(message.callId);
+        pending.reject(new Error(message.message || "Service call failed"));
+      }
+      return;
+    }
     if (message.op === "status" && message.level === 2) {
       sendNotification("Foxglove WebSocket status", message.message || "server error", "user", "error");
     }
@@ -497,6 +584,10 @@ export default class FoxgloveWebsocketPlayer implements Player {
     }
     const opcode = bytes[0];
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (opcode === 0x03) {
+      this._handleServiceResponse(bytes);
+      return;
+    }
     if (opcode === 0x02 && bytes.byteLength >= 9) {
       const nanos = readUint64LE(view, 1);
       this._currentTime = fromNanoSec(nanos);
@@ -591,6 +682,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
         playerWarnings: NO_WARNINGS,
         parameters: this._parameterList(),
         parametersReady: this._parametersReady,
+        services: this._serviceList(),
       },
     });
   });
@@ -603,6 +695,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
   close() {
     this._closed = true;
     this._clearEmptyProviderTimer();
+    this._rejectPendingCalls("Foxglove WebSocket player closed");
     if (this._ws) {
       this._ws.close();
     }
@@ -708,6 +801,32 @@ export default class FoxgloveWebsocketPlayer implements Player {
     // Optimistic local update so the panel shows the edited value immediately.
     // The server parameterValues response remains authoritative.
     this._applyParameterValues(parameters, false);
+  }
+  callService(request: ServiceCallPayload): Promise<any> {
+    if (!this._supportsServices) {
+      return Promise.reject(new Error("This Foxglove WebSocket server did not advertise the services capability."));
+    }
+    const service = Array.from(this._servicesById.values()).find((item) => item.name === request.service);
+    if (!service) {
+      return Promise.reject(new Error(`Service ${request.service} is not advertised.`));
+    }
+    try {
+      const encoding = choosePublishEncoding(service.requestEncoding, this._supportedEncodings);
+      const definition = definitionForServicePayload(
+        encoding,
+        service.requestSchemaEncoding || "",
+        service.requestSchema || "",
+        service.requestSchemaName || ""
+      );
+      const payload = encodePublishPayload(encoding, request.payload, definition);
+      const callId = this._nextCallId++;
+      this._sendBinary(serviceCallRequestFrame(service.id, callId, encoding, payload));
+      return new Promise((resolve, reject) => {
+        this._pendingCalls.set(callId, { resolve, reject, service });
+      });
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
   }
   startPlayback() {}
   pausePlayback() {}
