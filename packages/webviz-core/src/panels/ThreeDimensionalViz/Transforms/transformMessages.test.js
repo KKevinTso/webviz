@@ -12,6 +12,7 @@ import {
   capFrameTransforms,
   emptyTransformHistory,
   extractStampedTransforms,
+  frameIsInHistory,
   isTransformDatatype,
   MAX_TRANSFORMS_PER_FRAME,
   nearestTransform,
@@ -108,6 +109,21 @@ describe("transformMessages", () => {
     history = addStampedTransforms(history, transforms);
     expect(history.frames.base_link.transforms).toHaveLength(MAX_TRANSFORMS_PER_FRAME);
     expect(history.frames.base_link.count).toBe(MAX_TRANSFORMS_PER_FRAME + 5);
+  });
+
+  it("does not treat a frame from another source as part of the current history", () => {
+    let history = emptyTransformHistory();
+    history = addStampedTransforms(history, [
+      {
+        childFrame: "child_frame",
+        parentFrame: "parent_frame",
+        pose: { position: { x: 0, y: 0, z: 0 }, orientation: identity },
+        stamp: { sec: 1, nsec: 0 },
+      },
+    ]);
+    expect(frameIsInHistory(history, "parent_frame")).toBe(true);
+    expect(frameIsInHistory(history, "child_frame")).toBe(true);
+    expect(frameIsInHistory(history, "turtle1")).toBe(false);
   });
 
   it("uses the transform tree root when the default map frame is absent", () => {

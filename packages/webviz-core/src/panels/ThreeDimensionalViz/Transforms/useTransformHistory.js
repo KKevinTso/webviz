@@ -8,15 +8,26 @@
 
 import * as React from "react";
 
-import { buildTransformHistoryFromBlocks, getTransformTopics, type TransformHistory } from "./transformMessages";
+import {
+  buildTransformHistoryFromBlocks,
+  emptyTransformHistory,
+  getTransformTopics,
+  type TransformHistory,
+} from "./transformMessages";
 import { useMessagePipeline } from "webviz-core/src/components/MessagePipeline";
 import useBlocksByTopicWithFallback from "webviz-core/src/PanelAPI/useBlocksByTopicWithFallback";
 
 const NO_FRAMES_TO_IGNORE = new Set<string>();
 
 export default function useTransformHistory(framesToIgnore: Set<string> = NO_FRAMES_TO_IGNORE): TransformHistory {
-  const topics = useMessagePipeline(
-    React.useCallback(({ playerState: { activeData } }) => (activeData && activeData.topics) || [], [])
+  const { topics, playerId } = useMessagePipeline(
+    React.useCallback(
+      ({ playerState: { activeData, playerId: currentPlayerId } }) => ({
+        topics: (activeData && activeData.topics) || [],
+        playerId: currentPlayerId || "",
+      }),
+      []
+    )
   );
   const transformTopics = React.useMemo(() => getTransformTopics(topics), [topics]);
   const topicDatatypes = React.useMemo(() => {
@@ -27,9 +38,10 @@ export default function useTransformHistory(framesToIgnore: Set<string> = NO_FRA
     return datatypes;
   }, [topics]);
   const blocks = useBlocksByTopicWithFallback(transformTopics);
-  return React.useMemo(() => buildTransformHistoryFromBlocks(blocks, topicDatatypes, framesToIgnore), [
-    blocks,
-    topicDatatypes,
-    framesToIgnore,
-  ]);
+  return React.useMemo(() => {
+    if (!playerId) {
+      return emptyTransformHistory();
+    }
+    return buildTransformHistoryFromBlocks(blocks, topicDatatypes, framesToIgnore);
+  }, [blocks, topicDatatypes, framesToIgnore, playerId]);
 }

@@ -16,6 +16,7 @@ import Panel from "webviz-core/src/components/Panel";
 import PanelToolbar from "webviz-core/src/components/PanelToolbar";
 import {
   buildTransformTreeNodes,
+  frameIsInHistory,
   type TreeNode,
 } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
 import useTransformHistory from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/useTransformHistory";
@@ -93,17 +94,38 @@ function TransformTree(): React.Node {
   const history = useTransformHistory();
   const roots = React.useMemo(() => buildTransformTreeNodes(history), [history]);
   const [selected, setSelected] = React.useState<?TreeNode>(null);
-  const currentTime = useMessagePipeline(
-    React.useCallback(({ playerState: { activeData } }) => (activeData && activeData.currentTime) || null, [])
+  const { currentTime, playerId } = useMessagePipeline(
+    React.useCallback(
+      ({ playerState: { activeData, playerId: currentPlayerId } }) => ({
+        currentTime: (activeData && activeData.currentTime) || null,
+        playerId: currentPlayerId || "",
+      }),
+      []
+    )
   );
 
+  React.useEffect(() => {
+    setSelected(null);
+  }, [playerId]);
+
+  React.useEffect(() => {
+    if (selected && !frameIsInHistory(history, selected.id)) {
+      setSelected(null);
+    }
+  }, [history, selected]);
+
   const selectedNode = React.useMemo(() => {
-    if (!selected) {
+    if (!selected || !frameIsInHistory(history, selected.id)) {
       return null;
     }
     const info = history.frames[selected.id];
     if (!info) {
-      return selected;
+      return {
+        ...selected,
+        parent: null,
+        lastTime: null,
+        count: 0,
+      };
     }
     return {
       ...selected,

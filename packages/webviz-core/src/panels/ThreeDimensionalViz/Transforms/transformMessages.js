@@ -381,6 +381,13 @@ export function resolveSceneRoot(
   return defaultRoot;
 }
 
+export function frameIsInHistory(history: TransformHistory, frameId: string): boolean {
+  if (history.frames[frameId]) {
+    return true;
+  }
+  return Object.keys(history.frames).some((childFrame) => history.frames[childFrame].parentFrame === frameId);
+}
+
 export function readMessageFrameId(message: any): string {
   try {
     const header = readField(message, "header");
