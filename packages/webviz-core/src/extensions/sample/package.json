@@ -1,0 +1,8 @@
+{
+  "name": "webviz-sample-extension",
+  "publisher": "webviz",
+  "version": "0.0.1",
+  "description": "Local sample extension with a pose panel, converters, topic alias, and a user-script utility.",
+  "main": "dist/extension.js",
+  "license": "Apache-2.0"
+}

@@ -31,6 +31,8 @@ import {
   getRemoteFileDescriptor,
 } from "webviz-core/src/dataProviders/standardDataProviderDescriptors";
 import type { DataProviderDescriptor } from "webviz-core/src/dataProviders/types";
+import ExtensionPlayer from "webviz-core/src/extensions/ExtensionPlayer";
+import { getDataLoaders, installFoxeFile } from "webviz-core/src/extensions/registry";
 import { type GlobalVariables } from "webviz-core/src/hooks/useGlobalVariables";
 import useUserNodes from "webviz-core/src/hooks/useUserNodes";
 import AutomatedRunPlayer from "webviz-core/src/players/automatedRun/AutomatedRunPlayer";
@@ -254,7 +256,7 @@ function PlayerManager({
   const usedFiles = React.useRef<File[]>([]);
   const compareOffsetSec = React.useRef<number>(readCompareOffsetSec());
   const globalVariablesRef = React.useRef<GlobalVariables>(globalVariables);
-  const [player, setPlayerInternal] = React.useState<?OrderedStampPlayer>();
+  const [player, setPlayerInternal] = React.useState<?Player>();
   const [inputDescription, setInputDescription] = React.useState<React.Node>("No input selected.");
 
   // We don't want to recreate the player when the message order changes, but we do want to
@@ -275,7 +277,7 @@ function PlayerManager({
     });
     const headerStampPlayer = new OrderedStampPlayer(userNodePlayer, getMessageOrder());
     headerStampPlayer.setGlobalVariables(globalVariablesRef.current);
-    setPlayerInternal(headerStampPlayer);
+    setPlayerInternal(new ExtensionPlayer(headerStampPlayer));
   }, [setDiagnostics, setLogs, setRosLib, getMessageOrder]);
 
   React.useEffect(() => {
@@ -358,6 +360,36 @@ function PlayerManager({
     <>
       <DocumentDropListener
         filesSelected={async ({ files, shiftPressed }: { files: FileList | File[], shiftPressed: boolean }) => {
+          const selectedFiles = Array.from(files);
+          const foxeFiles = selectedFiles.filter((file) => file.name.toLowerCase().endsWith(".foxe"));
+          if (foxeFiles.length > 0) {
+            for (const file of foxeFiles) {
+              try {
+                await installFoxeFile(file);
+                sendNotification("Installed local extension", file.name, "user", "info");
+              } catch (error) {
+                sendNotification("Cannot install extension", error.stack || String(error), "user", "error");
+              }
+            }
+            return;
+          }
+          const dataLoaders = getDataLoaders();
+          const loaderFile = selectedFiles.find((file) =>
+            dataLoaders.some((loader) =>
+              file.name.toLowerCase().endsWith(String(loader.supportedFileType || "").toLowerCase())
+            )
+          );
+          if (loaderFile) {
+            sendNotification(
+              "Custom data loader is not available",
+              `A local extension registered a data loader for ${
+                loaderFile.name
+              }, but this host does not yet run the public WASM data loader ABI. Convert the file to MCAP or ROS bag.`,
+              "user",
+              "error"
+            );
+            return;
+          }
           if (shiftPressed && usedFiles.current.length === 1) {
             usedFiles.current = [usedFiles.current[0], files[0]];
           } else if (files.length === 2) {

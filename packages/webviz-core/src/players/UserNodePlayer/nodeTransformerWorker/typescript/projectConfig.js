@@ -35,6 +35,16 @@ const utilityFiles: NodeProjectFile[] = userUtilities.map((utility) => ({
   filePath: `${DEFAULT_WEBVIZ_NODE_PREFIX}${utility.fileName}`,
 }));
 
+let extraUtilityFiles: NodeProjectFile[] = [];
+
+export function setExtraUtilityFiles(files: Array<{ name: string, source: string }>) {
+  extraUtilityFiles = (files || []).map((file) => ({
+    fileName: file.name,
+    filePath: `${DEFAULT_WEBVIZ_NODE_PREFIX}${file.name}`,
+    sourceCode: file.source,
+  }));
+}
+
 export function getNodeProjectConfig() {
   // TODO load these from .ts files rather than string consts
   const declarations = [];
@@ -57,6 +67,6 @@ export function getNodeProjectConfig() {
       sourceCode: ros_lib_dts, // Default value that is overridden.
     },
     declarations,
-    utilityFiles,
+    utilityFiles: utilityFiles.concat(extraUtilityFiles),
   };
 }

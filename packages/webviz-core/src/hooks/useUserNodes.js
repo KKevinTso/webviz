@@ -7,11 +7,10 @@
 //  You may not use this file except in compliance with the License.
 import React from "react";
 
-import OrderedStampPlayer from "webviz-core/src/players/OrderedStampPlayer";
 import type { UserNodes } from "webviz-core/src/types/panels";
 
 type Props = {
-  nodePlayer: ?OrderedStampPlayer,
+  nodePlayer: ?{ setUserNodes: (UserNodes) => Promise<void> | void },
   userNodes: UserNodes,
 };
 
