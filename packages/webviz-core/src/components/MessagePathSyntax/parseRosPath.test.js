@@ -6,7 +6,7 @@
 //  found in the LICENSE file in the root directory of this source tree.
 //  You may not use this file except in compliance with the License.
 
-import parseRosPath from "./parseRosPath";
+import parseRosPath, { resolveTopicName } from "./parseRosPath";
 
 describe("parseRosPath", () => {
   it("parses valid strings", () => {
@@ -338,13 +338,42 @@ describe("parseRosPath", () => {
     });
   });
 
+  it("parses topic names that have no leading slash", () => {
+    expect(parseRosPath("battery")).toEqual({
+      topicName: "battery",
+      messagePath: [],
+      modifier: null,
+    });
+    expect(parseRosPath("battery.percentage")).toEqual({
+      topicName: "battery",
+      messagePath: [{ type: "name", name: "percentage" }],
+      modifier: null,
+    });
+    expect(parseRosPath("blah.blah")).toEqual({
+      topicName: "blah",
+      messagePath: [{ type: "name", name: "blah" }],
+      modifier: null,
+    });
+    expect(parseRosPath("/chatter")).toEqual({
+      topicName: "/chatter",
+      messagePath: [],
+      modifier: null,
+    });
+  });
+
+  it("resolves slashless and slash-prefixed aliases when only one name is present", () => {
+    expect(resolveTopicName("battery", ["battery", "speed"])).toEqual("battery");
+    expect(resolveTopicName("/battery", ["battery", "speed"])).toEqual("battery");
+    expect(resolveTopicName("/chatter", ["/chatter", "/diagnostics"])).toEqual("/chatter");
+    expect(resolveTopicName("chatter", ["/chatter", "/diagnostics"])).toEqual("/chatter");
+    expect(resolveTopicName("/battery", ["battery", "/battery"])).toEqual("/battery");
+  });
+
   it("returns undefined for invalid strings", () => {
-    expect(parseRosPath("blah")).toBeUndefined();
     expect(parseRosPath("100")).toBeUndefined();
     expect(parseRosPath("-100")).toBeUndefined();
     expect(parseRosPath("[100]")).toBeUndefined();
     expect(parseRosPath("[-100]")).toBeUndefined();
-    expect(parseRosPath("blah.blah")).toBeUndefined();
     expect(parseRosPath("/topic.no.2d.arrays[0][1]")).toBeUndefined();
     expect(parseRosPath("/topic.foo[].bar")).toBeUndefined();
     expect(parseRosPath("/topic.foo[bar]")).toBeUndefined();

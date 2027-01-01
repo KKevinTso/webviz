@@ -36,3 +36,21 @@ export function getTopicsFromPaths(paths: string[]): string[] {
     })
   );
 }
+
+// Match a parsed topic to a provider topic. `battery` and `/battery` refer to the same
+// channel when only one of those names is present.
+export function resolveTopicName(topicName: string, topicNames: $ReadOnlyArray<string>): string {
+  if (topicNames.includes(topicName)) {
+    return topicName;
+  }
+  const alternate = topicName.startsWith("/") ? topicName.slice(1) : `/${topicName}`;
+  if (alternate && topicNames.includes(alternate)) {
+    return alternate;
+  }
+  return topicName;
+}
+
+export function resolveRosPathTopic(rosPath: RosPath, topicNames: $ReadOnlyArray<string>): RosPath {
+  const topicName = resolveTopicName(rosPath.topicName, topicNames);
+  return topicName === rosPath.topicName ? rosPath : { ...rosPath, topicName };
+}

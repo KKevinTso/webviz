@@ -20,7 +20,15 @@ export function format(stamp: Time, timezone?: ?string) {
   return `${formatDate(stamp, timezone)} at ${formatTime(stamp, timezone)}`;
 }
 
+function numericStamp(stamp: Time): Time {
+  return {
+    sec: typeof stamp.sec === typeof BigInt(0) ? Number(stamp.sec) : stamp.sec,
+    nsec: typeof stamp.nsec === typeof BigInt(0) ? Number(stamp.nsec) : stamp.nsec,
+  };
+}
+
 export function formatDate(stamp: Time, timezone?: ?string) {
+  stamp = numericStamp(stamp);
   if (stamp.sec < 0 || stamp.nsec < 0) {
     console.error("Times are not allowed to be negative");
     return "(invalid negative time)";
@@ -29,6 +37,7 @@ export function formatDate(stamp: Time, timezone?: ?string) {
 }
 
 export function formatTime(stamp: Time, timezone?: ?string) {
+  stamp = numericStamp(stamp);
   if (stamp.sec < 0 || stamp.nsec < 0) {
     console.error("Times are not allowed to be negative");
     return "(invalid negative time)";
@@ -45,7 +54,8 @@ export function formatTimeRaw(stamp: Time) {
 }
 
 export function formatDuration(stamp: Time) {
-  return moment.duration(Math.round(stamp.sec * 1000 + stamp.nsec / 1e6)).format("h:mm:ss.SSS", { trim: false });
+  const numeric = numericStamp(stamp);
+  return moment.duration(Math.round(numeric.sec * 1000 + numeric.nsec / 1e6)).format("h:mm:ss.SSS", { trim: false });
 }
 
 export function parseTimeStr(str: string, timezone?: ?string): ?Time {

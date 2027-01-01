@@ -36,13 +36,19 @@ function getArrow(x: number, y: number) {
   return <span style={{ transform: `rotate(${Math.atan2(-y, x)}rad)`, display: "inline-block" }}>→</span>;
 }
 
+function timeField(value: any): any {
+  return typeof value === typeof BigInt(0) ? Number(value) : value;
+}
+
 export function getItemString(type: string, data: any, itemType: string, itemString: string) {
   const keys = Object.keys(data);
   if (keys.length === 2) {
-    const { sec, nsec } = data;
+    const sec = timeField(data.sec);
+    const nsec = timeField(data.nsec);
     if (sec != null && nsec != null) {
+      const stamp = { sec, nsec };
       // Values "too small" to be absolute epoch-based times are probably relative durations.
-      return sec < DURATION_20_YEARS_SEC ? formatDuration(data) : <span>{format(data)}</span>;
+      return sec < DURATION_20_YEARS_SEC ? formatDuration(stamp) : <span>{format(stamp)}</span>;
     }
   }
 

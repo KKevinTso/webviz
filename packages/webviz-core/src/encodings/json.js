@@ -6,6 +6,8 @@
 //  found in the LICENSE file in the root directory of this source tree.
 //  You may not use this file except in compliance with the License.
 
+import { parseMessageDefinition, type RosMsgDefinition, type RosMsgField } from "rosbag";
+
 import { concatMsgDefinitions, decodeUtf8 } from "webviz-core/src/encodings/rosMsgText";
 
 function sanitizeName(name: string): string {
@@ -87,6 +89,55 @@ function schemaType(schema: any, name: string, nested: Array<{ name: string, fie
     return typeName;
   }
   return "string";
+}
+
+function defaultForField(field: RosMsgField, definitions: RosMsgDefinition[]): any {
+  if (field.isArray) {
+    return [];
+  }
+  if (field.isComplex) {
+    const nested = definitions.find(
+      (definition) => definition.name === field.type || definition.name === field.type.replace(/^json\//, "")
+    );
+    return nested ? fillMessage({}, nested, definitions) : {};
+  }
+  if (field.type === "string") {
+    return "";
+  }
+  if (field.type === "bool") {
+    return false;
+  }
+  return 0;
+}
+
+function fillMessage(message: any, definition: RosMsgDefinition, definitions: RosMsgDefinition[]): any {
+  const filled = message && typeof message === "object" && !Array.isArray(message) ? { ...message } : {};
+  for (const field of definition.definitions) {
+    if (field.isConstant) {
+      continue;
+    }
+    const current = filled[field.name];
+    if (current == null) {
+      filled[field.name] = defaultForField(field, definitions);
+      continue;
+    }
+    if (field.isArray && Array.isArray(current) && field.isComplex) {
+      const nested = definitions.find((definitionEntry) => definitionEntry.name === field.type);
+      filled[field.name] = nested ? current.map((item) => fillMessage(item, nested, definitions)) : current;
+    } else if (field.isComplex && !field.isArray) {
+      const nested = definitions.find((definitionEntry) => definitionEntry.name === field.type);
+      filled[field.name] = nested ? fillMessage(current, nested, definitions) : current;
+    }
+  }
+  return filled;
+}
+
+export function fillJsonMessageDefaults(message: any, definition: string): any {
+  const definitions = parseMessageDefinition(definition);
+  if (!definitions.length) {
+    return message;
+  }
+  return fillMessage(message, definitions[0], definitions);
 }
 
 export function decodeJsonMessage(bytes: Uint8Array): any {

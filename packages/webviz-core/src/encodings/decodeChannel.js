@@ -11,7 +11,7 @@ import { MessageWriter, parseMessageDefinition } from "rosbag";
 import { capnpSchemaToMsgDefinition, decodeCapnp } from "webviz-core/src/encodings/capnproto";
 import { decodeCdr } from "webviz-core/src/encodings/cdr";
 import { decodeFlatbuffer, flatbufferSchemaToMsgDefinition } from "webviz-core/src/encodings/flatbuffer";
-import { decodeJsonMessage, jsonSchemaToMsgDefinition } from "webviz-core/src/encodings/json";
+import { decodeJsonMessage, fillJsonMessageDefaults, jsonSchemaToMsgDefinition } from "webviz-core/src/encodings/json";
 import { decodeProtobuf, protobufSchemaToMsgDefinition } from "webviz-core/src/encodings/protobuf";
 import { ros2idlToMsgDefinition } from "webviz-core/src/encodings/ros2idl";
 import { decodeUtf8, normalizeRos2MsgDefinition } from "webviz-core/src/encodings/rosMsgText";
@@ -96,7 +96,8 @@ export function createChannelDecoder(channel: Channel, schema: ?Schema, samplePa
         decoded: true,
         definition,
         datatype,
-        decodeToRos1: (payload) => serializeWithDefinition(definition, decodeJsonMessage(payload)),
+        decodeToRos1: (payload) =>
+          serializeWithDefinition(definition, fillJsonMessageDefaults(decodeJsonMessage(payload), definition)),
       };
     }
 

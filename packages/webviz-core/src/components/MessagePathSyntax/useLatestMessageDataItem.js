@@ -8,7 +8,7 @@
 
 import { useCallback, useMemo } from "react";
 
-import parseRosPath from "./parseRosPath";
+import parseRosPath, { resolveRosPathTopic } from "./parseRosPath";
 import { useCachedGetMessagePathDataItems, type MessagePathDataItem } from "./useCachedGetMessagePathDataItems";
 import { useMessagePipeline } from "webviz-core/src/components/MessagePipeline";
 import * as PanelAPI from "webviz-core/src/PanelAPI";
@@ -20,7 +20,11 @@ type MessageAndData = {| message: Message, queriedData: MessagePathDataItem[] |}
 // Get the last message for a path, but *after* applying filters. In other words, we'll keep the
 // last message that matched.
 export function useLatestMessageDataItem(path: string, format: MessageFormat, bigInts: ?true): ?MessageAndData {
-  const rosPath = useMemo(() => parseRosPath(path), [path]);
+  const { topics: providerTopics } = PanelAPI.useDataSourceInfo();
+  const rosPath = useMemo(() => {
+    const parsed = parseRosPath(path);
+    return parsed ? resolveRosPathTopic(parsed, (providerTopics || []).map(({ name }) => name)) : parsed;
+  }, [path, providerTopics]);
   const topics = useMemo(() => (rosPath ? [rosPath.topicName] : []), [rosPath]);
   const cachedGetMessagePathDataItems = useCachedGetMessagePathDataItems([path]);
 
