@@ -12,6 +12,10 @@ import {
   getDiagnosticsByLevel,
   getSortedDiagnostics,
   computeDiagnosticInfo,
+  applyStaleTimeout,
+  formatDiagnosticValue,
+  isDiagnosticDatatype,
+  meetsMinLevel,
   LEVELS,
   MAX_STRING_LENGTH,
 } from "./util";
@@ -125,6 +129,15 @@ describe("diagnostics", () => {
       expect(getSortedDiagnostics(nodes, "mctm_logger", [])).toStrictEqual([mctmLogger]);
     });
 
+    it("orders search matches by how early the text appears", () => {
+      const camera = { ...mctmLogger, displayName: "camera_front: Camera", id: "camera" };
+      const imu = { ...mctmLogger, displayName: "imu_front: IMU", id: "imu" };
+      expect(getSortedDiagnostics([camera, imu], "front", []).map((node) => node.displayName)).toEqual([
+        "imu_front: IMU",
+        "camera_front: Camera",
+      ]);
+    });
+
     it("returns filtered nodes ordered by match quality", () => {
       const hardwareIdFilter = "123456";
       const prefixDiagnostic = { ...mctmLogger, displayName: "123456asdfg", id: "1" };
@@ -138,6 +151,45 @@ describe("diagnostics", () => {
           ["3"]
         )
       ).toEqual([prefixDiagnostic, subsequenceDiagnostic]);
+    });
+  });
+
+  describe("documented filters and settings", () => {
+    it("recognizes ROS 1 and ROS 2 DiagnosticArray datatypes", () => {
+      expect(isDiagnosticDatatype("diagnostic_msgs/DiagnosticArray")).toBe(true);
+      expect(isDiagnosticDatatype("diagnostic_msgs/msg/DiagnosticArray")).toBe(true);
+      expect(isDiagnosticDatatype("std_msgs/String")).toBe(false);
+    });
+
+    it("filters by minimum level", () => {
+      expect(meetsMinLevel(LEVELS.OK, "")).toBe(true);
+      expect(meetsMinLevel(LEVELS.OK, 1)).toBe(false);
+      expect(meetsMinLevel(LEVELS.WARN, 1)).toBe(true);
+      expect(meetsMinLevel(LEVELS.ERROR, 1)).toBe(true);
+      expect(meetsMinLevel(LEVELS.STALE, 2)).toBe(true);
+    });
+
+    it("marks a diagnostic stale after the timeout", () => {
+      const fresh = applyStaleTimeout(
+        { ...watchdogStatus, receiveTime: { sec: 10, nsec: 0 } },
+        { sec: 14, nsec: 0 },
+        5
+      );
+      const stale = applyStaleTimeout(
+        { ...watchdogStatus, receiveTime: { sec: 10, nsec: 0 } },
+        { sec: 16, nsec: 0 },
+        5
+      );
+      expect(fresh.status.level).toBe(LEVELS.OK);
+      expect(stale.status.level).toBe(LEVELS.STALE);
+      expect(stale.status.message).toBe(watchdogStatus.status.message);
+    });
+
+    it("formats numeric values to the requested precision", () => {
+      expect(formatDiagnosticValue("12.34567", 2)).toBe("12.35");
+      expect(formatDiagnosticValue("12.34567", undefined)).toBe("12.34567");
+      expect(formatDiagnosticValue("<b>12.3</b>", 2)).toBe("<b>12.3</b>");
+      expect(formatDiagnosticValue("ok", 2)).toBe("ok");
     });
   });
 

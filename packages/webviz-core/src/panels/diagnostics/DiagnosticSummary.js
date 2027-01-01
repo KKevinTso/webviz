@@ -18,11 +18,23 @@ import { List, AutoSizer } from "react-virtualized";
 import type { Config as DiagnosticStatusConfig } from "./DiagnosticStatusPanel";
 import helpContent from "./DiagnosticSummary.help.md";
 import styles from "./DiagnosticSummary.module.scss";
-import { LEVELS, type DiagnosticId, type DiagnosticInfo, getDiagnosticsByLevel, getSortedDiagnostics } from "./util";
+import {
+  LEVELS,
+  DIAGNOSTIC_DATATYPES,
+  MIN_LEVEL_OPTIONS,
+  type DiagnosticId,
+  type DiagnosticInfo,
+  applyStaleTimeout,
+  diagnosticsFromBuffer,
+  getSortedDiagnostics,
+  meetsMinLevel,
+  secondsUntilStaleOrDefault,
+} from "./util";
 import EmptyState from "webviz-core/src/components/EmptyState";
 import Flex from "webviz-core/src/components/Flex";
 import Icon from "webviz-core/src/components/Icon";
 import { Item } from "webviz-core/src/components/Menu";
+import { useMessagePipeline } from "webviz-core/src/components/MessagePipeline";
 import Panel from "webviz-core/src/components/Panel";
 import PanelToolbar from "webviz-core/src/components/PanelToolbar";
 import TopicToRenderMenu from "webviz-core/src/components/TopicToRenderMenu";
@@ -64,8 +76,14 @@ class NodeRow extends React.PureComponent<NodeRowProps> {
       <div
         className={cx(LevelClasses[info.status.level], styles.nodeRow)}
         onClick={this.onClick}
-        data-test-diagnostic-row>
-        <Icon fade={!isPinned} onClick={this.onClickPin} className={cx(styles.pinIcon, { [styles.pinned]: isPinned })}>
+        data-test-diagnostic-row
+        data-test-diagnostic-level={info.status.level}
+        data-test-diagnostic-name={info.displayName}>
+        <Icon
+          fade={!isPinned}
+          onClick={this.onClickPin}
+          className={cx(styles.pinIcon, { [styles.pinned]: isPinned })}
+          dataTest="diagnostic-pin">
           <PinIcon />
         </Icon>
         <span>{info.displayName}</span> &ndash; <span className={styles.message}>{info.status.message}</span>
@@ -74,7 +92,14 @@ class NodeRow extends React.PureComponent<NodeRowProps> {
   }
 }
 
-type Config = {| pinnedIds: DiagnosticId[], topicToRender: string, hardwareIdFilter: string, sortByLevel?: boolean |};
+type Config = {|
+  pinnedIds: DiagnosticId[],
+  topicToRender: string,
+  hardwareIdFilter: string,
+  sortByLevel?: boolean,
+  minLevel?: number | string,
+  secondsUntilStale?: number,
+|};
 type Props = {
   config: Config,
   saveConfig: ($Shape<Config>) => void,
@@ -83,18 +108,40 @@ type Props = {
 };
 
 function DiagnosticSummary({ config, saveConfig, openSiblingPanel, topics }: Props) {
-  const { hardwareIdFilter, topicToRender, sortByLevel = true } = config;
+  const { hardwareIdFilter, topicToRender, sortByLevel = true, minLevel = "", secondsUntilStale } = config;
+  const staleTimeout = secondsUntilStaleOrDefault(secondsUntilStale);
+  const currentTime = useMessagePipeline(
+    React.useCallback((ctx) => ctx.playerState.activeData && ctx.playerState.activeData.currentTime, [])
+  );
 
   const hardwareFilter = React.useMemo(
     () => (
       <input
-        style={{ width: "100%", padding: "0", background: "transparent", opacity: "0.5" }}
+        data-test="diagnostics-filter"
+        style={{ width: "100%", padding: "0", background: "transparent", opacity: "0.8" }}
         value={hardwareIdFilter}
-        placeholder={"Filter hardware id"}
+        placeholder={"Filter hardware ID and name"}
         onChange={(e) => saveConfig({ hardwareIdFilter: e.target.value })}
       />
     ),
     [hardwareIdFilter, saveConfig]
+  );
+
+  const minLevelSelect = React.useMemo(
+    () => (
+      <select
+        data-test="diagnostics-min-level"
+        value={minLevel === "" || minLevel == null ? "" : String(minLevel)}
+        onChange={(e) => saveConfig({ minLevel: e.target.value === "" ? "" : Number(e.target.value) })}
+        style={{ marginRight: 8, background: "transparent", color: "inherit" }}>
+        {MIN_LEVEL_OPTIONS.map((option) => (
+          <option key={option.label} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    ),
+    [minLevel, saveConfig]
   );
 
   const topicToRenderMenu = React.useMemo(
@@ -103,7 +150,7 @@ function DiagnosticSummary({ config, saveConfig, openSiblingPanel, topics }: Pro
         topicToRender={topicToRender}
         onChange={(newTopicToRender) => saveConfig({ topicToRender: newTopicToRender })}
         topics={topics}
-        singleTopicDatatype={"diagnostic_msgs/DiagnosticArray"}
+        singleTopicDatatypes={DIAGNOSTIC_DATATYPES}
         defaultTopicToRender={$DIAGNOSTICS}
       />
     ),
@@ -112,20 +159,42 @@ function DiagnosticSummary({ config, saveConfig, openSiblingPanel, topics }: Pro
 
   const menuContent = React.useMemo(
     () => (
-      <Item
-        icon={sortByLevel ? <CheckboxMarkedIcon /> : <CheckboxBlankOutlineIcon />}
-        onClick={() => saveConfig({ sortByLevel: !sortByLevel })}>
-        Sort by level
-      </Item>
+      <>
+        <Item
+          icon={sortByLevel ? <CheckboxMarkedIcon /> : <CheckboxBlankOutlineIcon />}
+          onClick={() => saveConfig({ sortByLevel: !sortByLevel })}>
+          Sort by level
+        </Item>
+        <Item>
+          <label style={{ display: "flex", alignItems: "center", width: "100%" }}>
+            Stale timeout
+            <input
+              data-test="diagnostics-stale-timeout"
+              type="number"
+              min="0"
+              step="0.5"
+              value={staleTimeout}
+              onClick={(event) => event.stopPropagation()}
+              onChange={(event) => saveConfig({ secondsUntilStale: Number(event.target.value) })}
+              style={{ width: 64, marginLeft: 8 }}
+            />
+          </label>
+        </Item>
+      </>
     ),
-    [saveConfig, sortByLevel]
+    [saveConfig, sortByLevel, staleTimeout]
   );
 
-  const buffer = useDiagnostics(topicToRender);
+  const buffer = useDiagnostics(topicToRender, currentTime);
+  const displayed = React.useMemo(
+    () => diagnosticsFromBuffer(buffer).map((info) => applyStaleTimeout(info, currentTime, staleTimeout)),
+    [buffer, currentTime, staleTimeout]
+  );
 
   return (
     <Flex col className={styles.panel}>
       <PanelToolbar helpContent={helpContent} additionalIcons={topicToRenderMenu} menuContent={menuContent}>
+        {minLevelSelect}
         {hardwareFilter}
       </PanelToolbar>
       <Flex col>
@@ -140,6 +209,7 @@ function DiagnosticSummary({ config, saveConfig, openSiblingPanel, topics }: Pro
             topics={topics}
             config={config}
             buffer={buffer}
+            displayed={displayed}
           />
         )}
       </Flex>
@@ -148,15 +218,16 @@ function DiagnosticSummary({ config, saveConfig, openSiblingPanel, topics }: Pro
 }
 
 function SummaryPanelContents({
-  buffer,
   saveConfig,
   openSiblingPanel,
   config,
+  displayed,
 }: {
   ...Props,
   buffer: DiagnosticsBuffer,
+  displayed: DiagnosticInfo[],
 }) {
-  const { hardwareIdFilter, pinnedIds, topicToRender, sortByLevel = true } = config;
+  const { hardwareIdFilter, pinnedIds, topicToRender, sortByLevel = true, minLevel = "" } = config;
 
   const togglePinned = React.useCallback((info: DiagnosticInfo) => {
     saveConfig({ pinnedIds: toggle(config.pinnedIds, info.id) });
@@ -188,16 +259,22 @@ function SummaryPanelContents({
     );
   };
 
-  const pinnedNodes = filterMap(pinnedIds, (id) => {
-    const [_, trimmedHardwareId, name] = id.split("|");
-    const diagnosticsByName = buffer.diagnosticsByNameByTrimmedHardwareId.get(trimmedHardwareId);
-    if (diagnosticsByName == null) {
-      return;
-    }
-    return diagnosticsByName.get(name);
-  });
+  const visible = displayed.filter((info) => meetsMinLevel(info.status.level, minLevel));
+  const byId = new Map(visible.map((info) => [info.id, info]));
 
-  const nodesByLevel = getDiagnosticsByLevel(buffer);
+  const pinnedNodes = filterMap(pinnedIds, (id) => byId.get(id));
+
+  const nodesByLevel = {
+    [LEVELS.OK]: [],
+    [LEVELS.WARN]: [],
+    [LEVELS.ERROR]: [],
+    [LEVELS.STALE]: [],
+  };
+  for (const diagnostic of visible) {
+    if (nodesByLevel[diagnostic.status.level]) {
+      nodesByLevel[diagnostic.status.level].push(diagnostic);
+    }
+  }
   const sortedNodes = sortByLevel
     ? [].concat(
         ...[LEVELS.STALE, LEVELS.ERROR, LEVELS.WARN, LEVELS.OK].map((level) =>
@@ -211,7 +288,9 @@ function SummaryPanelContents({
       );
 
   const nodes: DiagnosticInfo[] = [...compact(pinnedNodes), ...sortedNodes];
-  return !nodes.length ? null : (
+  return !nodes.length ? (
+    <EmptyState>No diagnostics match the current filter</EmptyState>
+  ) : (
     <AutoSizer>
       {({ height, width }) => (
         <List

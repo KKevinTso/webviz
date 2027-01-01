@@ -18,7 +18,13 @@ import sanitizeHtml from "sanitize-html";
 import styled from "styled-components";
 
 import style from "./DiagnosticStatus.module.scss";
-import { LEVEL_NAMES, type DiagnosticInfo, type KeyValue, type DiagnosticStatusMessage } from "./util";
+import {
+  LEVEL_NAMES,
+  formatDiagnosticValue,
+  type DiagnosticInfo,
+  type KeyValue,
+  type DiagnosticStatusMessage,
+} from "./util";
 import Flex from "webviz-core/src/components/Flex";
 import Icon from "webviz-core/src/components/Icon";
 import Tooltip from "webviz-core/src/components/Tooltip";
@@ -38,6 +44,7 @@ type Props = {|
   openSiblingPanel: (string, cb: (PanelConfig) => PanelConfig) => void,
   collapsedSections: { name: string, section: string }[],
   saveConfig: ($Shape<Config>) => void,
+  numericPrecision?: number,
 |};
 
 const ResizeHandle = styled.div.attrs(({ splitFraction }) => ({
@@ -131,12 +138,14 @@ const HAS_ANY_HTML = new RegExp(`<(${allowedTags.join("|")})`);
 
 const getFormattedKeyValues = createSelector(
   (message: DiagnosticStatusMessage) => message,
-  (message: DiagnosticStatusMessage): FormattedKeyValue[] => {
+  (_message: DiagnosticStatusMessage, numericPrecision: ?number) => numericPrecision,
+  (message: DiagnosticStatusMessage, numericPrecision: ?number): FormattedKeyValue[] => {
     return (message.values || []).map(({ key, value }: KeyValue) => {
+      const formattedValue = HAS_ANY_HTML.test(value) ? value : formatDiagnosticValue(value, numericPrecision);
       return {
         key,
         keyHtml: HAS_ANY_HTML.test(key) ? sanitize(key) : undefined,
-        value,
+        value: formattedValue,
         valueHtml: HAS_ANY_HTML.test(value) ? sanitize(value) : undefined,
       };
     });
@@ -210,8 +219,8 @@ class DiagnosticStatus extends React.Component<Props, *> {
   }
 
   _renderKeyValueSections = (): React.Node => {
-    const { info, topicToRender, openSiblingPanel, collapsedSections } = this.props;
-    const formattedKeyVals: FormattedKeyValue[] = getFormattedKeyValues(info.status);
+    const { info, topicToRender, openSiblingPanel, collapsedSections, numericPrecision } = this.props;
+    const formattedKeyVals: FormattedKeyValue[] = getFormattedKeyValues(info.status, numericPrecision);
     let inCollapsedSection = false;
     let ellipsisShown = false;
     return formattedKeyVals.map(({ key, value, keyHtml, valueHtml }, idx) => {
@@ -285,8 +294,8 @@ class DiagnosticStatus extends React.Component<Props, *> {
   };
 
   _getSectionsThatCanBeCollapsed = (): FormattedKeyValue[] => {
-    const { info } = this.props;
-    const formattedKeyVals = getFormattedKeyValues(info.status);
+    const { info, numericPrecision } = this.props;
+    const formattedKeyVals = getFormattedKeyValues(info.status, numericPrecision);
     return formattedKeyVals.filter(({ key, value }) => {
       const keyIsSection = !value && (key.startsWith("==") || key.startsWith("--"));
       const valIsSection = !key && (value.startsWith("==") || value.startsWith("--"));

@@ -6,7 +6,7 @@
 //  found in the LICENSE file in the root directory of this source tree.
 //  You may not use this file except in compliance with the License.
 
-import { addMessages, defaultDiagnosticsBuffer } from "./useDiagnostics";
+import { addMessages, defaultDiagnosticsBuffer, diagnosticsBufferUpToTime } from "./useDiagnostics";
 import { computeDiagnosticInfo, type Level, type DiagnosticInfo, LEVELS } from "./util";
 import type { Message } from "webviz-core/src/players/types";
 
@@ -29,7 +29,10 @@ const messageAtLevel = (level: Level): Message => ({
 
 const diagnosticInfoAtLevel = (level: Level): DiagnosticInfo => {
   const { message } = messageAtLevel(level);
-  return computeDiagnosticInfo(message.status[0], message.header.stamp);
+  return computeDiagnosticInfo(message.status[0], message.header.stamp, {
+    sec: 1547062466,
+    nsec: 1674890,
+  });
 };
 
 describe("addMessages", () => {
@@ -55,6 +58,80 @@ describe("addMessages", () => {
           sortKey: info.displayName.toLowerCase(),
         },
       ],
+    });
+  });
+
+  it("reads a ROS 2 DiagnosticArray without a header sequence", () => {
+    const message: Message = {
+      topic: "/diagnostics",
+      receiveTime: { sec: 10, nsec: 0 },
+      message: {
+        header: { stamp: { sec: 10, nanosec: 5 }, frame_id: "" },
+        status: [
+          {
+            level: 1,
+            name: "Controller",
+            message: "slow",
+            hardware_id: "controller",
+            values: [{ key: "rate", value: "12.5" }],
+          },
+        ],
+      },
+    };
+    const buffer = addMessages(defaultDiagnosticsBuffer(), [message]);
+    const info = buffer.diagnosticsByNameByTrimmedHardwareId.get("controller").get("Controller");
+    expect(info.status.level).toBe(LEVELS.WARN);
+    expect(info.stamp).toEqual({ sec: 10, nsec: 5 });
+    expect(info.receiveTime).toEqual({ sec: 10, nsec: 0 });
+  });
+
+  it("keeps a previously seen diagnostic after later arrays omit it", () => {
+    const earlier: Message = {
+      topic: "/diagnostics",
+      receiveTime: { sec: 2, nsec: 0 },
+      message: {
+        header: { stamp: { sec: 2, nsec: 0 } },
+        status: [
+          {
+            level: 0,
+            name: "Battery",
+            message: "battery charged",
+            hardware_id: "battery",
+            values: [],
+          },
+          {
+            level: 0,
+            name: "Camera",
+            message: "camera streaming",
+            hardware_id: "camera_front",
+            values: [],
+          },
+        ],
+      },
+    };
+    const later: Message = {
+      topic: "/diagnostics",
+      receiveTime: { sec: 8, nsec: 0 },
+      message: {
+        header: { stamp: { sec: 8, nsec: 0 } },
+        status: [
+          {
+            level: 0,
+            name: "Camera",
+            message: "camera streaming",
+            hardware_id: "camera_front",
+            values: [],
+          },
+        ],
+      },
+    };
+    const buffer = diagnosticsBufferUpToTime([later, earlier], { sec: 8, nsec: 0 });
+    expect(buffer.diagnosticsByNameByTrimmedHardwareId.get("battery").get("Battery").status.message).toBe(
+      "battery charged"
+    );
+    expect(buffer.diagnosticsByNameByTrimmedHardwareId.get("camera_front").get("Camera").receiveTime).toEqual({
+      sec: 8,
+      nsec: 0,
     });
   });
 

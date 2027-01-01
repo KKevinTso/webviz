@@ -148,6 +148,9 @@ export function perPanelHooks() {
         pinnedIds: [],
         hardwareIdFilter: "",
         topicToRender: $DIAGNOSTICS,
+        sortByLevel: true,
+        minLevel: "",
+        secondsUntilStale: 5,
       },
     },
     ImageView: {

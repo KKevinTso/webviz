@@ -7,6 +7,8 @@
 //  You may not use this file except in compliance with the License.
 
 import { sortedIndexBy } from "lodash";
+import * as React from "react";
+import { TimeUtil, type Time } from "rosbag";
 
 import {
   type DiagnosticStatusArrayMsg,
@@ -14,10 +16,13 @@ import {
   type DiagnosticId,
   computeDiagnosticInfo,
   getDiagnosticId,
+  normalizeDiagnosticStatus,
+  stampFromDiagnosticMessage,
   trimHardwareId,
 } from "./util";
 import * as PanelAPI from "webviz-core/src/PanelAPI";
 import type { Message } from "webviz-core/src/players/types";
+import { deepParse, isBobject } from "webviz-core/src/util/binaryObjects";
 
 export type DiagnosticAutocompleteEntry = {|
   name: ?string, // Null for "combined hardware_id" entries for showing diagnostics with any name.
@@ -32,15 +37,23 @@ export type DiagnosticsBuffer = {|
   sortedAutocompleteEntries: DiagnosticAutocompleteEntry[],
 |};
 
+function parseDiagnosticMessage(message: any): any {
+  return isBobject(message) ? deepParse(message) : message;
+}
+
 // Returns whether the buffer has been modified
 function maybeAddMessageToBuffer(buffer: DiagnosticsBuffer, message: Message): boolean {
-  const { header, status: statusArray }: DiagnosticStatusArrayMsg = message.message;
-  if (statusArray.length === 0) {
+  const payload: DiagnosticStatusArrayMsg | any = parseDiagnosticMessage(message.message);
+  const statusArray = payload && payload.status;
+  if (!statusArray || statusArray.length === 0) {
     return false;
   }
 
-  for (const status of statusArray) {
-    const info = computeDiagnosticInfo(status, header.stamp);
+  const stamp = stampFromDiagnosticMessage(payload, message.receiveTime);
+
+  for (const rawStatus of statusArray) {
+    const status = normalizeDiagnosticStatus(rawStatus);
+    const info = computeDiagnosticInfo(status, stamp, message.receiveTime);
     let newHardwareId = false;
     let newDiagnostic = false;
     const trimmedHardwareId = trimHardwareId(status.hardware_id);
@@ -104,10 +117,51 @@ export function defaultDiagnosticsBuffer(): DiagnosticsBuffer {
   };
 }
 
-export default function useDiagnostics(topic: string): DiagnosticsBuffer {
-  return PanelAPI.useMessageReducer<DiagnosticsBuffer>({
+function messageAtOrBefore(receiveTime: Time, currentTime: Time): boolean {
+  return TimeUtil.isLessThan(receiveTime, currentTime) || TimeUtil.areSame(receiveTime, currentTime);
+}
+
+// Rebuild the seen-node buffer from every diagnostic message at or before currentTime.
+// Seek backfill only includes the latest DiagnosticArray, which can omit a node that
+// stopped publishing earlier. The public panel keeps those seen nodes and marks them stale.
+export function diagnosticsBufferUpToTime(messages: $ReadOnlyArray<Message>, currentTime: ?Time): DiagnosticsBuffer {
+  const eligible = currentTime
+    ? messages.filter((message) => messageAtOrBefore(message.receiveTime, currentTime))
+    : messages.slice();
+  const sorted = eligible.slice().sort((a, b) => TimeUtil.compare(a.receiveTime, b.receiveTime));
+  return addMessages(defaultDiagnosticsBuffer(), sorted);
+}
+
+function blocksAreComplete(blocks, topic: string): boolean {
+  if (!blocks.length) {
+    return false;
+  }
+  return blocks.every((block) => Object.prototype.hasOwnProperty.call(block, topic));
+}
+
+export default function useDiagnostics(topic: string, currentTime: ?Time): DiagnosticsBuffer {
+  const streamed = PanelAPI.useMessageReducer<DiagnosticsBuffer>({
     topics: [topic],
     restore: defaultDiagnosticsBuffer,
     addMessages,
   });
+  const topics = React.useMemo(() => (topic ? [topic] : []), [topic]);
+  const blocks = PanelAPI.useBlocksByTopic(topics);
+
+  return React.useMemo(() => {
+    if (!topic || !blocksAreComplete(blocks, topic) || !currentTime) {
+      return streamed;
+    }
+    const messages = [];
+    for (const block of blocks) {
+      for (const item of block[topic] || []) {
+        messages.push({
+          topic,
+          receiveTime: item.receiveTime,
+          message: parseDiagnosticMessage(item.message),
+        });
+      }
+    }
+    return diagnosticsBufferUpToTime(messages, currentTime);
+  }, [blocks, currentTime, streamed, topic]);
 }

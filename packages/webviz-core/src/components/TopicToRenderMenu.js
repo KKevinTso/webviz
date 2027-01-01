@@ -28,8 +28,10 @@ type Props = {
   topics: $ReadOnlyArray<Topic>,
   // Use either one of these (or neither, to expose all topics):
   // singleTopicDatatype only supports a single datatype (search and select based on datatype)
+  // singleTopicDatatypes matches any of the listed datatypes
   // topicsGroups selects the "parent" path of a group of topics (if either of the group topics suffixes+datatypes match)
   singleTopicDatatype?: string,
+  singleTopicDatatypes?: string[],
   topicsGroups?: TopicGroup[],
   defaultTopicToRender: ?string,
 };
@@ -62,11 +64,18 @@ export default function TopicToRenderMenu({
   topics,
   topicsGroups,
   singleTopicDatatype,
+  singleTopicDatatypes,
   defaultTopicToRender,
 }: Props) {
-  if (topicsGroups && singleTopicDatatype) {
+  if (topicsGroups && (singleTopicDatatype || singleTopicDatatypes)) {
     throw new Error("Cannot set both topicsGroups and singleTopicDatatype");
   }
+  const datatypeFilter =
+    singleTopicDatatypes && singleTopicDatatypes.length
+      ? singleTopicDatatypes
+      : singleTopicDatatype != null
+      ? [singleTopicDatatype]
+      : null;
   const availableTopics: string[] = [];
   for (const topic of topics) {
     if (topicsGroups) {
@@ -76,7 +85,7 @@ export default function TopicToRenderMenu({
           availableTopics.push(parentTopic);
         }
       }
-    } else if (singleTopicDatatype == null || topic.datatype === singleTopicDatatype) {
+    } else if (datatypeFilter == null || datatypeFilter.includes(topic.datatype)) {
       availableTopics.push(topic.name);
     }
   }
@@ -97,8 +106,8 @@ export default function TopicToRenderMenu({
 
   const tooltip = topicsGroups
     ? `Parent topics selected by topic suffixes:\n ${topicsGroups.map((group) => group.suffix).join("\n")}`
-    : singleTopicDatatype != null
-    ? `Topics selected by datatype: ${singleTopicDatatype}`
+    : datatypeFilter != null
+    ? `Topics selected by datatype: ${datatypeFilter.join(", ")}`
     : "Select topic:";
   return (
     <Dropdown
