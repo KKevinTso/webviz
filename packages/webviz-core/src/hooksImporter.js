@@ -36,6 +36,7 @@ export function panelsByCategory() {
   const PlaybackPerformance = require("webviz-core/src/panels/PlaybackPerformance").default;
   const Plot = require("webviz-core/src/panels/Plot").default;
   const Publish = require("webviz-core/src/panels/Publish").default;
+  const ServiceCall = require("webviz-core/src/panels/ServiceCall").default;
   const RawMessages = require("webviz-core/src/panels/RawMessages").default;
   const Rosout = require("webviz-core/src/panels/Rosout").default;
   const SourceInfo = require("webviz-core/src/panels/SourceInfo").default;
@@ -67,7 +68,7 @@ export function panelsByCategory() {
     { title: "Markdown", component: Markdown },
     { title: "Parameters", component: Parameters },
     { title: "Publish", component: Publish },
-    { title: "Service Call", notYetAvailable: true },
+    { title: "Service Call", component: ServiceCall },
     { title: "Table", component: Table },
     { title: "Teleop", notYetAvailable: true },
     { title: "Transform Tree", component: TransformTree },

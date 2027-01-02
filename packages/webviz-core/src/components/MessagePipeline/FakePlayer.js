@@ -43,6 +43,9 @@ export default class FakePlayer implements Player {
   publish() {}
   getParameters(_parameterNames: $ReadOnlyArray<string>) {}
   setParameters(_parameters: $ReadOnlyArray<any>) {}
+  callService(_request: any): Promise<any> {
+    return Promise.reject(new Error("Service calls are not supported."));
+  }
   setPublishers(pubs: AdvertisePayload[]) {
     this.publishers = pubs;
   }
