@@ -18,11 +18,15 @@ import shallowequal from "shallowequal";
 import styled from "styled-components";
 import uuid from "uuid";
 
+import { collectInspectableAnnotations, hitTestAnnotation, type InspectableAnnotation } from "./annotationInspect";
 import IconMarkers from "./IconMarkers";
 import styles from "./ImageCanvas.module.scss";
 import ImageCanvasWorker from "./ImageCanvas.worker";
 import ImageCanvasRenderer from "./ImageCanvasRenderer";
+import { mapDisplayPointToSource } from "./imageGeometry";
 import type { Config, SaveImagePanelConfig } from "./index";
+import { matchingSyncedPixel, publishSyncedPixel, subscribeSyncedPixel, type SyncedPixel } from "./pixelSync";
+import type { RenderResult } from "./renderImage";
 import { checkOutOfBounds, type Dimensions } from "./util";
 import ContextMenu from "webviz-core/src/components/ContextMenu";
 import KeyListener from "webviz-core/src/components/KeyListener";
@@ -52,11 +56,10 @@ type Props = {|
   saveConfig: SaveImagePanelConfig,
   onStartRenderImage: () => OnFinishRenderImage,
   useMainThreadRenderingForTesting?: boolean,
-  renderOptions?: {|
-    rectify?: boolean,
-    colorCorrectionMatrix?: number[],
-    decoderKey?: string,
-  |},
+  inspectableMessages?: Array<{ topic?: string, message: any }>,
+  onPublishPixel?: (kind: "click" | "hover", x: number, y: number) => void,
+  onOverlayErrors?: (errors: string[]) => void,
+  renderOptions?: any,
 |};
 
 type HoverPixel = {|
@@ -66,12 +69,20 @@ type HoverPixel = {|
   g: number,
   b: number,
   a: number,
+  value?: number,
 |};
 
 type State = {|
   error: ?Error,
   openZoomChart: boolean,
   hoverPixel: ?HoverPixel,
+  hoverAnnotation: ?InspectableAnnotation,
+  selectedAnnotation: ?InspectableAnnotation,
+  syncedPixel: ?SyncedPixel,
+  overlayErrors: string[],
+  sourceWidth: number,
+  sourceHeight: number,
+  frameId: string,
 |};
 
 const SErrorMessage = styled.div`
@@ -106,7 +117,16 @@ export default class ImageCanvas extends React.Component<Props, State> {
     error: undefined,
     openZoomChart: false,
     hoverPixel: undefined,
+    hoverAnnotation: undefined,
+    selectedAnnotation: undefined,
+    syncedPixel: undefined,
+    overlayErrors: [],
+    sourceWidth: 0,
+    sourceHeight: 0,
+    frameId: "",
   };
+
+  _unsubscribePixelSync: ?() => void;
 
   constructor(props: Props) {
     super(props);
@@ -241,9 +261,41 @@ export default class ImageCanvas extends React.Component<Props, State> {
     this.applyPanZoom();
   };
 
+  panelIsSelected = () => {
+    const root = this._divRef.current;
+    if (!root) {
+      return false;
+    }
+    if (document.activeElement && root.contains(document.activeElement)) {
+      return true;
+    }
+    const panel = root.closest("[data-panel-id]");
+    if (!panel) {
+      return false;
+    }
+    return window.getComputedStyle(panel, "::after").opacity === "1";
+  };
+
+  focusPanel = () => {
+    const root = this._divRef.current;
+    if (root && typeof root.focus === "function") {
+      root.focus();
+    }
+  };
+
   componentDidMount() {
     this.renderCurrentImage();
     document.addEventListener("visibilitychange", this._onVisibilityChange);
+    this._unsubscribePixelSync = subscribeSyncedPixel((pixel) => {
+      const match = matchingSyncedPixel(
+        pixel,
+        this.state.frameId,
+        this.state.sourceWidth,
+        this.state.sourceHeight,
+        this._id
+      );
+      this.setState({ syncedPixel: match });
+    });
   }
 
   _onVisibilityChange = () => {
@@ -268,9 +320,13 @@ export default class ImageCanvas extends React.Component<Props, State> {
     }
     canvasRenderer.rpc = null;
     document.removeEventListener("visibilitychange", this._onVisibilityChange);
+    if (this._unsubscribePixelSync) {
+      this._unsubscribePixelSync();
+    }
+    publishSyncedPixel(null);
   }
 
-  componentDidUpdate(prevProps: Props) {
+  componentDidUpdate(prevProps: Props, prevState: State) {
     const imageChanged = !shallowequal(prevProps, this.props, (a, b, key) => {
       if (key === "rawMarkerData") {
         return shallowequal(a, b, (innerA, innerB, innerKey) => {
@@ -282,7 +338,7 @@ export default class ImageCanvas extends React.Component<Props, State> {
         });
       }
     });
-    if (imageChanged) {
+    if (imageChanged || prevState.syncedPixel !== this.state.syncedPixel) {
       this.renderCurrentImage();
     }
   }
@@ -334,7 +390,32 @@ export default class ImageCanvas extends React.Component<Props, State> {
         x: point.x,
         y: point.y,
       });
-      this.setState({ hoverPixel: pixel || { ...point, r: 0, g: 0, b: 0, a: 0 } });
+      const hoverPixel = pixel || { x: Math.floor(point.x), y: Math.floor(point.y), r: 0, g: 0, b: 0, a: 0 };
+      const source = mapDisplayPointToSource(
+        hoverPixel.x,
+        hoverPixel.y,
+        this.state.sourceWidth || this.bitmapDimensions.width,
+        this.state.sourceHeight || this.bitmapDimensions.height,
+        this.props.config
+      );
+      const inspectables = collectInspectableAnnotations(
+        this.props.inspectableMessages || this.props.rawMarkerData.markers
+      );
+      this.setState({
+        hoverPixel: { ...hoverPixel, x: Math.round(source.x), y: Math.round(source.y) },
+        hoverAnnotation: hitTestAnnotation(inspectables, source.x, source.y),
+      });
+      publishSyncedPixel({
+        frameId: this.state.frameId,
+        width: this.state.sourceWidth || this.bitmapDimensions.width,
+        height: this.state.sourceHeight || this.bitmapDimensions.height,
+        x: source.x,
+        y: source.y,
+        sourceId: this._id,
+      });
+      if (this.props.onPublishPixel) {
+        this.props.onPublishPixel("hover", source.x, source.y);
+      }
     } catch (error) {
       this.setState({
         hoverPixel: { x: Math.floor(point.x), y: Math.floor(point.y), r: 0, g: 0, b: 0, a: 0 },
@@ -343,7 +424,33 @@ export default class ImageCanvas extends React.Component<Props, State> {
   };
 
   onCanvasMouseLeave = () => {
-    this.setState({ hoverPixel: undefined });
+    this.setState({ hoverPixel: undefined, hoverAnnotation: undefined });
+    publishSyncedPixel(null);
+  };
+
+  onCanvasClick = (e: SyntheticMouseEvent<HTMLCanvasElement>) => {
+    const point = this._pixelFromMouseEvent(e);
+    if (!point) {
+      return;
+    }
+    const source = mapDisplayPointToSource(
+      point.x,
+      point.y,
+      this.state.sourceWidth || this.bitmapDimensions.width,
+      this.state.sourceHeight || this.bitmapDimensions.height,
+      this.props.config
+    );
+    const inspectables = collectInspectableAnnotations(
+      this.props.inspectableMessages || this.props.rawMarkerData.markers
+    );
+    const hit = hitTestAnnotation(inspectables, source.x, source.y);
+    this.setState({ selectedAnnotation: hit });
+    if (hit) {
+      this.props.saveConfig({ showInspector: true });
+    }
+    if (this.props.onPublishPixel) {
+      this.props.onPublishPixel("click", source.x, source.y);
+    }
   };
 
   onCanvasRightClick = (e: SyntheticMouseEvent<HTMLCanvasElement>) => {
@@ -401,17 +508,33 @@ export default class ImageCanvas extends React.Component<Props, State> {
     const onFinishImageRender = onStartRenderImage();
     try {
       const worker = this._getRpcWorker();
-      const dimensions = await worker.send<?Dimensions>("renderImage", {
+      const result = await worker.send<?RenderResult>("renderImage", {
         id: this._id,
         imageMessage: image,
         imageMessageDatatype: topic.datatype,
         rawMarkerData,
-        options: renderOptions,
+        options: {
+          ...renderOptions,
+          syncedPixel: this.state.syncedPixel ? { x: this.state.syncedPixel.x, y: this.state.syncedPixel.y } : null,
+        },
       });
 
-      if (dimensions) {
-        this.bitmapDimensions = dimensions;
+      if (result) {
+        this.bitmapDimensions = { width: result.width, height: result.height };
         this.loadZoomFromConfig();
+        this.setState({
+          overlayErrors: result.overlayErrors || [],
+          sourceWidth: result.sourceWidth,
+          sourceHeight: result.sourceHeight,
+          frameId: result.frameId || "",
+        });
+        if (this.props.onOverlayErrors) {
+          const nextErrors = result.overlayErrors || [];
+          const prevErrors = this.state.overlayErrors || [];
+          if (nextErrors.join("|") !== prevErrors.join("|")) {
+            this.props.onOverlayErrors(nextErrors);
+          }
+        }
       }
       if (this.state.error) {
         this.setState({ error: undefined });
@@ -489,7 +612,12 @@ export default class ImageCanvas extends React.Component<Props, State> {
     "1": (e: KeyboardEvent) => {
       if (e.metaKey) {
         this.goToTargetPercentage(10);
+        return;
       }
+      this.onZoomFit();
+    },
+    i: () => {
+      this.props.saveConfig({ showInspector: !this.props.config.showInspector });
     },
     "2": (e: KeyboardEvent) => {
       if (e.metaKey) {
@@ -583,14 +711,31 @@ export default class ImageCanvas extends React.Component<Props, State> {
 
     return (
       <ReactResizeDetector handleWidth handleHeight onResize={this.applyPanZoom}>
-        <div className={styles.root} ref={this._divRef}>
-          <KeyListener keyDownHandlers={this.keyDownHandlers} />
+        <div
+          className={styles.root}
+          ref={this._divRef}
+          tabIndex={0}
+          onMouseDown={this.focusPanel}
+          style={{ background: this.props.config.backgroundColor || "#000000", outline: "none" }}>
+          <KeyListener
+            global
+            keyDownHandlers={Object.keys(this.keyDownHandlers).reduce((handlers, key) => {
+              handlers[key] = (event) => {
+                if (!this.panelIsSelected()) {
+                  return;
+                }
+                this.keyDownHandlers[key](event);
+              };
+              return handlers;
+            }, {})}
+          />
           <div style={{ position: "relative" }}>
             {this.state.error && <SErrorMessage>Error: {this.state.error.message}</SErrorMessage>}
             <canvas
               onContextMenu={this.onCanvasRightClick}
               onMouseMove={this.onCanvasMouseMove}
               onMouseLeave={this.onCanvasMouseLeave}
+              onClick={this.onCanvasClick}
               ref={this._setCanvasRef}
               className={styles.canvas}
             />
@@ -599,6 +744,38 @@ export default class ImageCanvas extends React.Component<Props, State> {
                 {`x: ${this.state.hoverPixel.x}  y: ${this.state.hoverPixel.y}  rgba: ${this.state.hoverPixel.r}, ${
                   this.state.hoverPixel.g
                 }, ${this.state.hoverPixel.b}, ${this.state.hoverPixel.a}`}
+              </div>
+            )}
+            {this.state.hoverAnnotation && (
+              <div className={styles.annotationHover} data-test="image-annotation-hover">
+                {Object.keys(this.state.hoverAnnotation.metadata).length
+                  ? Object.keys(this.state.hoverAnnotation.metadata)
+                      .map((key) => `${key}: ${this.state.hoverAnnotation.metadata[key]}`)
+                      .join("  ")
+                  : `${this.state.hoverAnnotation.kind} @ ${this.state.hoverAnnotation.x}, ${
+                      this.state.hoverAnnotation.y
+                    }`}
+              </div>
+            )}
+            {this.state.overlayErrors.length > 0 && (
+              <div className={styles.overlayError} data-test="image-overlay-error">
+                {this.state.overlayErrors.join(" | ")}
+              </div>
+            )}
+            {this.props.config.showInspector && (
+              <div className={styles.inspector} data-test="image-object-inspector">
+                <div>Object inspector</div>
+                {this.state.selectedAnnotation ? (
+                  <>
+                    <div>{this.state.selectedAnnotation.kind}</div>
+                    <pre>{JSON.stringify(this.state.selectedAnnotation.details, null, 2)}</pre>
+                    {Object.keys(this.state.selectedAnnotation.metadata).map((key) => (
+                      <div key={key}>{`${key}: ${this.state.selectedAnnotation.metadata[key]}`}</div>
+                    ))}
+                  </>
+                ) : (
+                  <div>Click an annotation to inspect it.</div>
+                )}
               </div>
             )}
             {iconMarkers && iconMarkers.length > 0 && (

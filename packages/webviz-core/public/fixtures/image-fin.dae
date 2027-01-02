@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><up_axis>Y_UP</up_axis></asset>
+  <library_geometries>
+    <geometry id="fin"><mesh>
+      <source id="pos"><float_array id="pos-array" count="15">-0.08 0 -0.08  0.08 0 -0.08  0.08 0 0.08  -0.08 0 0.08  0 0.9 0</float_array>
+        <technique_common><accessor source="#pos-array" count="5" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common>
+      </source>
+      <vertices id="verts"><input semantic="POSITION" source="#pos"/></vertices>
+      <triangles count="6"><input semantic="VERTEX" source="#verts" offset="0"/>
+        <p>0 1 4  1 2 4  2 3 4  3 0 4  0 2 1  0 3 2</p>
+      </triangles>
+    </mesh></geometry>
+  </library_geometries>
+  <library_visual_scenes><visual_scene id="scene"><node><instance_geometry url="#fin"/></node></visual_scene></library_visual_scenes>
+  <scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>
