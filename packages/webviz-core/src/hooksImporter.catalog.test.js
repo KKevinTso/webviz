@@ -67,10 +67,11 @@ describe("panel catalog", () => {
       "Table",
       "Teleop",
       "Transform Tree",
+      "Topic Graph",
       "Tab",
       "Variable Slider",
     ]);
-    expect(unavailable.map((item) => item.title)).toEqual(["Topic Graph"]);
+    expect(unavailable.map((item) => item.title)).toEqual([]);
     unavailable.forEach((item) => {
       expect(item.component).toBeUndefined();
     });
@@ -97,6 +98,7 @@ describe("panel catalog", () => {
     expect(catalog.panels.find((item) => item.title === "Parameters").component.panelType).toBe("Parameters");
     expect(catalog.panels.find((item) => item.title === "Service Call").component.panelType).toBe("ServiceCall");
     expect(catalog.panels.find((item) => item.title === "Teleop").component.panelType).toBe("Teleop");
+    expect(catalog.panels.find((item) => item.title === "Topic Graph").component.panelType).toBe("TopicGraph");
     expect(catalog.panels.find((item) => item.title === "Variable Slider").component.panelType).toBe(
       "GlobalVariableSliderPanel"
     );

@@ -17,6 +17,12 @@ import { ros2idlToMsgDefinition } from "webviz-core/src/encodings/ros2idl";
 import { normalizeRos2MsgDefinition } from "webviz-core/src/encodings/rosMsgText";
 import { schemaDefinition } from "webviz-core/src/panels/Publish/commonRosSchemas";
 import {
+  applyConnectionGraphUpdate,
+  emptyConnectionGraphState,
+  snapshotConnectionGraph,
+  type ConnectionGraphState,
+} from "webviz-core/src/players/connectionGraph";
+import {
   choosePublishEncoding,
   clientPublishFrame,
   encodePublishPayload,
@@ -157,6 +163,9 @@ export default class FoxgloveWebsocketPlayer implements Player {
   _supportsParameterSubscribe: boolean = false;
   _supportsClientPublish: boolean = false;
   _supportsServices: boolean = false;
+  _supportsConnectionGraph: boolean = false;
+  _connectionGraph: ConnectionGraphState = emptyConnectionGraphState();
+  _connectionGraphReady: boolean = false;
   _supportedEncodings: string[] = [];
   _servicesById: Map<number, ServiceInfo> = new Map();
   _nextCallId: number = 1;
@@ -207,6 +216,9 @@ export default class FoxgloveWebsocketPlayer implements Player {
         this._supportsParameterSubscribe = false;
         this._supportsClientPublish = false;
         this._supportsServices = false;
+        this._supportsConnectionGraph = false;
+        this._connectionGraph = emptyConnectionGraphState();
+        this._connectionGraphReady = false;
         this._supportedEncodings = [];
         this._clientChannelsByTopic = new Map();
         this._servicesById = new Map();
@@ -448,6 +460,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
       this._supportsParameterSubscribe = serverCapabilities.includes("parametersSubscribe");
       this._supportsClientPublish = serverCapabilities.includes("clientPublish");
       this._supportsServices = serverCapabilities.includes("services");
+      this._supportsConnectionGraph = serverCapabilities.includes("connectionGraph");
       this._supportedEncodings =
         Array.isArray(message.supportedEncodings) && message.supportedEncodings.length > 0
           ? message.supportedEncodings.slice()
@@ -464,6 +477,10 @@ export default class FoxgloveWebsocketPlayer implements Player {
       }
       if (this._supportsServices) {
         this._capabilities.push(PlayerCapabilities.callService);
+      }
+      if (this._supportsConnectionGraph) {
+        this._capabilities.push(PlayerCapabilities.connectionGraph);
+        this._sendJson({ op: "subscribeConnectionGraph" });
       }
       this._syncPublishers();
       this._start = this._start || fromMillis(Date.now());
@@ -528,6 +545,15 @@ export default class FoxgloveWebsocketPlayer implements Player {
       for (const id of message.serviceIds || []) {
         this._servicesById.delete(id);
       }
+      this._emitState();
+      return;
+    }
+    if (message.op === "connectionGraphUpdate") {
+      if (!this._supportsConnectionGraph) {
+        return;
+      }
+      this._connectionGraph = applyConnectionGraphUpdate(this._connectionGraph, message);
+      this._connectionGraphReady = true;
       this._emitState();
       return;
     }
@@ -683,6 +709,8 @@ export default class FoxgloveWebsocketPlayer implements Player {
         parameters: this._parameterList(),
         parametersReady: this._parametersReady,
         services: this._serviceList(),
+        connectionGraph: this._supportsConnectionGraph ? snapshotConnectionGraph(this._connectionGraph) : undefined,
+        connectionGraphReady: this._supportsConnectionGraph ? this._connectionGraphReady : false,
       },
     });
   });

@@ -197,6 +197,33 @@ export type PlayerStateActiveData = {|
 
   // Live services advertised by a source that supports service calls.
   services?: $ReadOnlyArray<ServiceInfo>,
+
+  // Live node, topic, and service topology. Absent on recorded files.
+  connectionGraph?: ConnectionGraphSnapshot,
+
+  // True after the first live connection graph snapshot has been received.
+  connectionGraphReady?: boolean,
+|};
+
+export type ConnectionGraphTopicPublishers = {|
+  name: string,
+  publisherIds: $ReadOnlyArray<string>,
+|};
+
+export type ConnectionGraphTopicSubscribers = {|
+  name: string,
+  subscriberIds: $ReadOnlyArray<string>,
+|};
+
+export type ConnectionGraphServiceProviders = {|
+  name: string,
+  providerIds: $ReadOnlyArray<string>,
+|};
+
+export type ConnectionGraphSnapshot = {|
+  publishedTopics: $ReadOnlyArray<ConnectionGraphTopicPublishers>,
+  subscribedTopics: $ReadOnlyArray<ConnectionGraphTopicSubscribers>,
+  advertisedServices: $ReadOnlyArray<ConnectionGraphServiceProviders>,
 |};
 
 export type ServiceInfo = {|
@@ -373,6 +400,9 @@ export const PlayerCapabilities = {
 
   // Calling services on a live source that supports them.
   callService: "callService",
+
+  // Subscribing to live connection graph updates.
+  connectionGraph: "connectionGraph",
 };
 
 // A metrics collector is an interface passed into a `Player`, which will get called when certain
