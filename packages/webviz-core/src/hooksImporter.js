@@ -48,6 +48,7 @@ export function panelsByCategory() {
   const ThreeDimensionalViz = require("webviz-core/src/panels/ThreeDimensionalViz").default;
   const { ndash } = require("webviz-core/src/util/entities");
   const Table = require("webviz-core/src/panels/Table").default;
+  const Teleop = require("webviz-core/src/panels/Teleop").default;
 
   // Public local panel names. Existing WebViz panels are wired under those
   // names. Panels that are not implemented yet stay in the catalog as
@@ -70,7 +71,7 @@ export function panelsByCategory() {
     { title: "Publish", component: Publish },
     { title: "Service Call", component: ServiceCall },
     { title: "Table", component: Table },
-    { title: "Teleop", notYetAvailable: true },
+    { title: "Teleop", component: Teleop },
     { title: "Transform Tree", component: TransformTree },
     { title: "Topic Graph", notYetAvailable: true },
     { title: "Tab", component: Tab },
