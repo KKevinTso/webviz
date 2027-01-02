@@ -195,7 +195,16 @@ function StudioSidebar() {
               <div className={styles.empty}>No topics from the current data source.</div>
             ) : (
               filteredTopics.map((topic) => (
-                <div className={styles.topicRow} key={topic.name} data-test={`studio-topic ${topic.name}`}>
+                <div
+                  className={styles.topicRow}
+                  key={topic.name}
+                  data-test={`studio-topic ${topic.name}`}
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/plain", topic.name);
+                    event.dataTransfer.setData("application/x-webviz-foxql-topic", topic.name);
+                    event.dataTransfer.effectAllowed = "copy";
+                  }}>
                   <div className={styles.topicName}>{topic.name}</div>
                   <div className={styles.topicType}>{topic.datatype}</div>
                 </div>

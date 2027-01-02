@@ -1,9 +1,15 @@
 # Table
 
-Displays data similar to `RawMessages` but in a tabular format. If you have a table that you'd tweaked to perfection and want to share as a panel, please reach out to the Webviz team.
+Display topic data in a tabular format.
 
-Each column header dropdown has options depending on the kind of data underneath, including expanding, hiding, sorting, filtering, and conditional formatting. You can also navigate to the pencil icon in the top left corner to edit the full list of shown/hidden columns. For big topics, it is strongly recommended you only show the columns you need! Besides de-cluttering things, it'll also help a lot with how quickly Webviz plays back.
+Use FoxQL to select an array of values inside a message. Each element in that array is a separate row, and each field in each element is a separate column.
 
-Since ROS data can be nested, you'll often see ellipses (`...`) where you'd expect to see data. To expand complex columns, either click the ellipses or column header and choose the option `Expand`. You should now see multiple columns nested under the parent column you clicked on. To collapse an expanded column, click on the parent and choose `Collapse`. Since filtering/sorting are only available for primitive ROS values, you won't see these options for complex types or nested arrays.
+As you play through the data, the table updates with the latest message values.
 
-Note that we currently only allow one level of expansion underneath parent columns. If this is limiting to you, please reach out to the Webviz team and describe to us your use case!
+Click a column header to sort. Hold Shift and click more headers to multi-sort.
+
+Expand a row or a nested object or array cell. Expanded rows and cells are saved with the layout by row position.
+
+The Expression setting accepts FoxQL, including per-message functions such as `.rpy()`. Drag a topic from the Topics sidebar onto the panel to fill the expression.
+
+In Comparison mode, the Data source picker in the panel toolbar chooses slot A or slot B.
