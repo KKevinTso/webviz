@@ -1,16 +1,19 @@
 # Tab
 
-Allows users to group multiple Webviz panels in a mini layout, each nested under a tab.
+Group related panels into tabs to organize the layout.
 
-## Selecting Panels to Group
+## From existing panels
 
-Select the first panel with a click, and select subsequent panels via `Cmd` + click. To deselect a panel, use `Cmd` + click.
+Select panels with `Cmd`/`Ctrl` + click, or `Cmd`/`Ctrl` + `A` to select all. Hover a selected panel to choose **Group in tab** or **Create x tabs**. Panel multi-selection is disabled while the Panel settings sidebar is open.
 
-To quickly select all panels in a layout, use `Cmd` + `a`, or click on the "Select all panels" option in the app's "Config" menu in the top-right.
+## From scratch
 
-Users can group the selected panels in one of 2 ways:
+Add a Tab panel, then add child panels from the menu or by dragging existing panels into it. Click a tab name to rename it. Use the plus icon to add more tabs. Drag tabs to reorder them within or across Tab panels.
 
-- Combine selected panels under a single tab in a new Tab panel
-- Create a separate tab for each selected panel in a new Tab panel
+## From other tabs
 
-Hovering over any selected panel will allow you to make your choice.
+Right-click a tab and choose **Duplicate tab**, or drag a tab while holding `Alt` on Linux and Windows, or `Option` on macOS.
+
+## Copying tabs between layouts
+
+Right-click a tab and choose **Copy tab**. Open another layout or Tab panel, then right-click a tab or the empty tab bar and choose **Paste tab**. The pasted tab keeps the copied panel configurations.

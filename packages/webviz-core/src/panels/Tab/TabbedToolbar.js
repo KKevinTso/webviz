@@ -7,22 +7,31 @@
 //  You may not use this file except in compliance with the License.
 
 import PlusIcon from "@mdi/svg/svg/plus.svg";
-import React, { useContext, useEffect } from "react";
+import React, { useCallback, useContext, useEffect, useState } from "react";
 import { type DropTargetMonitor, useDrop } from "react-dnd";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import styled from "styled-components";
 
-import { moveTab, type MoveTabPayload } from "webviz-core/src/actions/panels";
+import { duplicateTab, moveTab, pasteTab, type MoveTabPayload } from "webviz-core/src/actions/panels";
 import Icon from "webviz-core/src/components/Icon";
 import PanelToolbar from "webviz-core/src/components/PanelToolbar";
 import { DraggableToolbarTab } from "webviz-core/src/panels/Tab/DraggableToolbarTab";
 import helpContent from "webviz-core/src/panels/Tab/index.help.md";
+import {
+  readRememberedTab,
+  readTabFromSystemClipboard,
+  serializeTabFromPanel,
+  writeTabToSystemClipboard,
+} from "webviz-core/src/panels/Tab/tabClipboard";
+import { TabContextMenu, type TabContextMenuState } from "webviz-core/src/panels/Tab/TabContextMenu";
+import { isTabCopyModifierHeld } from "webviz-core/src/panels/Tab/tabCopyModifier";
 import {
   type DraggingTabItem,
   TAB_DRAG_TYPE,
   type TabActions,
   TabDndContext,
 } from "webviz-core/src/panels/Tab/TabDndContext";
+import type { State } from "webviz-core/src/reducers";
 import type { TabConfig } from "webviz-core/src/types/layouts";
 import { colors } from "webviz-core/src/util/sharedStyleConstants";
 
@@ -48,6 +57,8 @@ const STabs = styled.div`
   flex: 1 1;
   display: flex;
   align-items: flex-end;
+  overflow-x: auto;
+  overflow-y: hidden;
 `;
 
 type Props = {|
@@ -62,7 +73,12 @@ export function TabbedToolbar(props: Props) {
   const { panelId, actions, tabs, activeTabIdx, setDraggingTabState } = props;
 
   const dispatch = useDispatch();
+  const savedProps = useSelector((state: State) => state.persistedState.panels.savedProps);
+  const userNodes = useSelector((state: State) => state.persistedState.panels.userNodes);
   const { preventTabDrop } = useContext(TabDndContext);
+  const [menu, setMenu] = useState<?TabContextMenuState>(null);
+  const [canPaste, setCanPaste] = useState<boolean>(!!readRememberedTab());
+
   const [{ isOver, item }, dropRef] = useDrop({
     accept: TAB_DRAG_TYPE,
     collect: (monitor) => ({
@@ -80,29 +96,65 @@ export function TabbedToolbar(props: Props) {
         tabIndex: sourceItem.tabIndex,
       };
       const target = { panelId };
-      dispatch(moveTab(({ source, target }: MoveTabPayload)));
+      const copy = !!(sourceItem.copy || isTabCopyModifierHeld());
+      dispatch(moveTab(({ source, target, copy }: MoveTabPayload)));
     },
   });
   useEffect(() => {
     setDraggingTabState({ item, isOver });
   }, [item, isOver, setDraggingTabState]);
 
+  const openMenu = useCallback((event, tabIndex) => {
+    setMenu({ x: event.clientX, y: event.clientY, tabIndex });
+    readTabFromSystemClipboard().then((payload) => setCanPaste(!!payload));
+  }, []);
+
+  const onBarContextMenu = useCallback((event) => {
+    event.preventDefault();
+    openMenu(event, null);
+  }, [openMenu]);
+
+  const onDuplicate = useCallback(() => {
+    if (menu && menu.tabIndex != null) {
+      dispatch(duplicateTab({ panelId, tabIndex: menu.tabIndex }));
+    }
+  }, [dispatch, menu, panelId]);
+
+  const onCopy = useCallback(() => {
+    if (!menu || menu.tabIndex == null) {
+      return;
+    }
+    const payload = serializeTabFromPanel({
+      panelId,
+      tabIndex: menu.tabIndex,
+      savedProps,
+      userNodes,
+    });
+    if (payload) {
+      writeTabToSystemClipboard(payload);
+      setCanPaste(true);
+    }
+  }, [menu, panelId, savedProps, userNodes]);
+
+  const onPaste = useCallback(() => {
+    readTabFromSystemClipboard().then((clipboard) => {
+      if (!clipboard) {
+        return;
+      }
+      dispatch(
+        pasteTab({
+          panelId,
+          tabIndex: menu && menu.tabIndex != null ? menu.tabIndex : undefined,
+          clipboard,
+        })
+      );
+    });
+  }, [dispatch, menu, panelId]);
+
   return (
     <STabbedToolbar highlight={isOver}>
       <PanelToolbar helpContent={helpContent} showHiddenControlsOnHover>
-        <STabs ref={dropRef} data-test="toolbar-droppable">
-          {tabs.map((tab, i) => (
-            <DraggableToolbarTab
-              isActive={activeTabIdx === i}
-              key={i}
-              panelId={panelId}
-              setDraggingTabState={setDraggingTabState}
-              actions={actions}
-              tabCount={tabs.length}
-              tabIndex={i}
-              tabTitle={tab.title}
-            />
-          ))}
+        <STabs ref={dropRef} data-test="toolbar-droppable" onContextMenu={onBarContextMenu}>
           <Icon
             small
             fade
@@ -116,8 +168,31 @@ export function TabbedToolbar(props: Props) {
             onClick={actions.addTab}>
             <PlusIcon onMouseDown={(e) => e.preventDefault()} />
           </Icon>
+          {tabs.map((tab, i) => (
+            <DraggableToolbarTab
+              isActive={activeTabIdx === i}
+              key={`${tab.title}-${i}`}
+              panelId={panelId}
+              setDraggingTabState={setDraggingTabState}
+              actions={actions}
+              tabCount={tabs.length}
+              tabIndex={i}
+              tabTitle={tab.title}
+              onTabContextMenu={openMenu}
+            />
+          ))}
         </STabs>
       </PanelToolbar>
+      {menu && (
+        <TabContextMenu
+          menu={menu}
+          canPaste={canPaste}
+          onDuplicate={onDuplicate}
+          onCopy={onCopy}
+          onPaste={onPaste}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </STabbedToolbar>
   );
 }

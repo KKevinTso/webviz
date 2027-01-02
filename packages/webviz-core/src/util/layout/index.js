@@ -203,6 +203,56 @@ export function getAllPanelIds(layout: MosaicNode, savedProps: SavedProps): stri
   return [...layoutPanelIds, ...tabPanelIds];
 }
 
+function getVisibleLeafPanelIds(layout: ?MosaicNode, savedProps: SavedProps): string[] {
+  if (layout == null) {
+    return [];
+  }
+  const ids = [];
+  getLeaves(layout).forEach((panelId) => {
+    if (!panelId) {
+      return;
+    }
+    if (isTabPanel(panelId)) {
+      const config = savedProps[panelId];
+      const activeTab = config && config.tabs ? config.tabs[config.activeTabIdx] : null;
+      if (activeTab && activeTab.layout) {
+        ids.push(...getVisibleLeafPanelIds(activeTab.layout, savedProps));
+      }
+      return;
+    }
+    ids.push(panelId);
+  });
+  return ids;
+}
+
+// Select all panels in the current tab when a panel inside that tab is selected.
+// Otherwise select the panels currently shown in the layout, including panels
+// inside the active tab of each Tab panel.
+export function getPanelIdsForSelectAll(
+  layout: ?MosaicNode,
+  savedProps: SavedProps,
+  selectedPanelIds: string[] = []
+): string[] {
+  const parentTabByPanelId = getParentTabPanelByPanelId(savedProps);
+  let currentTabId = null;
+  selectedPanelIds.forEach((panelId) => {
+    if (currentTabId) {
+      return;
+    }
+    if (parentTabByPanelId[panelId]) {
+      currentTabId = parentTabByPanelId[panelId];
+    } else if (isTabPanel(panelId)) {
+      currentTabId = panelId;
+    }
+  });
+  if (currentTabId) {
+    const config = savedProps[currentTabId] || DEFAULT_TAB_PANEL_CONFIG;
+    const activeTab = config.tabs[config.activeTabIdx];
+    return getVisibleLeafPanelIds(activeTab && activeTab.layout, savedProps);
+  }
+  return getVisibleLeafPanelIds(layout, savedProps);
+}
+
 export const validateTabPanelConfig = (config: ?PanelConfig) => {
   if (!config) {
     return false;

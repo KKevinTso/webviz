@@ -43,6 +43,8 @@ export const PANELS_ACTION_TYPES = {
   SPLIT_PANEL: "SPLIT_PANEL",
   SWAP_PANEL: "SWAP_PANEL",
   MOVE_TAB: "MOVE_TAB",
+  DUPLICATE_TAB: "DUPLICATE_TAB",
+  PASTE_TAB: "PASTE_TAB",
   ADD_PANEL: "ADD_PANEL",
   DROP_PANEL: "DROP_PANEL",
   START_DRAG: "START_DRAG",
@@ -211,9 +213,27 @@ type SwapPanelPayload = {|
 type SWAP_PANEL = { type: "SWAP_PANEL", payload: SwapPanelPayload };
 export const swapPanel = (payload: SwapPanelPayload): SWAP_PANEL => ({ type: PANELS_ACTION_TYPES.SWAP_PANEL, payload });
 
-export type MoveTabPayload = {| source: TabLocation, target: TabLocation |};
+export type MoveTabPayload = {| source: TabLocation, target: TabLocation, copy?: boolean |};
 type MOVE_TAB = { type: "MOVE_TAB", payload: MoveTabPayload };
 export const moveTab = (payload: MoveTabPayload): MOVE_TAB => ({ type: PANELS_ACTION_TYPES.MOVE_TAB, payload });
+
+export type DuplicateTabPayload = {| panelId: string, tabIndex: number |};
+type DUPLICATE_TAB = { type: "DUPLICATE_TAB", payload: DuplicateTabPayload };
+export const duplicateTab = (payload: DuplicateTabPayload): DUPLICATE_TAB => ({
+  type: PANELS_ACTION_TYPES.DUPLICATE_TAB,
+  payload,
+});
+
+export type PasteTabPayload = {|
+  panelId: string,
+  tabIndex?: number,
+  clipboard: any,
+|};
+type PASTE_TAB = { type: "PASTE_TAB", payload: PasteTabPayload };
+export const pasteTab = (payload: PasteTabPayload): PASTE_TAB => ({
+  type: PANELS_ACTION_TYPES.PASTE_TAB,
+  payload,
+});
 
 export type AddPanelPayload = {|
   type: string,
@@ -306,6 +326,8 @@ export type PanelsActions =
   | SPLIT_PANEL
   | SWAP_PANEL
   | MOVE_TAB
+  | DUPLICATE_TAB
+  | PASTE_TAB
   | ADD_PANEL
   | DROP_PANEL
   | START_DRAG

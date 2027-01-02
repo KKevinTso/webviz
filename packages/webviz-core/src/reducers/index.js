@@ -51,7 +51,12 @@ export type Comment = {
 };
 export type State = {
   persistedState: PersistedState,
-  mosaic: { mosaicId: string, selectedPanelIds: string[] },
+  mosaic: {
+    mosaicId: string,
+    selectedPanelIds: string[],
+    leftSidebarOpen: boolean,
+    leftSidebarTab: "settings" | "topics",
+  },
   auth: AuthState,
   userNodes: { userNodeDiagnostics: UserNodeDiagnostics, rosLib: string },
   router: { location: { pathname: string, search: string } },
@@ -71,7 +76,7 @@ export default function createRootReducer(history: any, args?: { testAuth?: any 
   maybeStoreNewRecentLayout(persistedState);
   const initialState: State = {
     persistedState,
-    mosaic: { mosaicId: "", selectedPanelIds: [] },
+    mosaic: { mosaicId: "", selectedPanelIds: [], leftSidebarOpen: true, leftSidebarTab: "settings" },
     auth: Object.freeze(args?.testAuth || { username: undefined }),
     extensions: Object.freeze({ markerProviders: [], auxiliaryData: {} }),
     userNodes: { userNodeDiagnostics: {}, rosLib: ros_lib_dts },

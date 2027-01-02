@@ -22,6 +22,7 @@ import type { ActionTypes } from "webviz-core/src/actions";
 import type { StartDragPayload, EndDragPayload } from "webviz-core/src/actions/panels";
 import { type GlobalVariables } from "webviz-core/src/hooks/useGlobalVariables";
 import { getGlobalHooks } from "webviz-core/src/loadWebviz";
+import { insertClonedTab, serializeTabFromPanel } from "webviz-core/src/panels/Tab/tabClipboard";
 import { type LinkedGlobalVariables } from "webviz-core/src/panels/ThreeDimensionalViz/Interactions/useLinkedGlobalVariables";
 import type { State, PersistedState } from "webviz-core/src/reducers";
 import type {
@@ -422,12 +423,68 @@ function importPanelLayout(state: PanelsState, payload: ImportPanelLayoutPayload
   return newPanelsState;
 }
 
-const moveTab = (panelsState: PanelsState, { source, target }): PanelsState => {
+const moveTab = (panelsState: PanelsState, { source, target, copy }): PanelsState => {
+  if (copy) {
+    const payload = serializeTabFromPanel({
+      panelId: source.panelId,
+      tabIndex: source.tabIndex ?? 0,
+      savedProps: panelsState.savedProps,
+      userNodes: panelsState.userNodes,
+    });
+    if (!payload) {
+      return panelsState;
+    }
+    const insertIndex = target.tabIndex ?? (panelsState.savedProps[target.panelId]?.tabs || []).length;
+    const inserted = insertClonedTab({
+      panelId: target.panelId,
+      insertIndex,
+      payload,
+      savedProps: panelsState.savedProps,
+      userNodes: panelsState.userNodes,
+    });
+    return { ...panelsState, savedProps: inserted.savedProps, userNodes: inserted.userNodes };
+  }
   const saveConfigsPayload =
     source.panelId === target.panelId
       ? reorderTabWithinTabPanel({ source, target, savedProps: panelsState.savedProps })
       : moveTabBetweenTabPanels({ source, target, savedProps: panelsState.savedProps });
   return savePanelConfigs(panelsState, saveConfigsPayload);
+};
+
+const duplicateTabInPanel = (panelsState: PanelsState, { panelId, tabIndex }): PanelsState => {
+  const payload = serializeTabFromPanel({
+    panelId,
+    tabIndex,
+    savedProps: panelsState.savedProps,
+    userNodes: panelsState.userNodes,
+  });
+  if (!payload) {
+    return panelsState;
+  }
+  const inserted = insertClonedTab({
+    panelId,
+    insertIndex: tabIndex + 1,
+    payload,
+    savedProps: panelsState.savedProps,
+    userNodes: panelsState.userNodes,
+  });
+  return { ...panelsState, savedProps: inserted.savedProps, userNodes: inserted.userNodes };
+};
+
+const pasteTabInPanel = (panelsState: PanelsState, { panelId, tabIndex, clipboard }): PanelsState => {
+  if (!clipboard) {
+    return panelsState;
+  }
+  const tabs = panelsState.savedProps[panelId]?.tabs || [];
+  const insertIndex = tabIndex == null ? tabs.length : tabIndex + 1;
+  const inserted = insertClonedTab({
+    panelId,
+    insertIndex,
+    payload: clipboard,
+    savedProps: panelsState.savedProps,
+    userNodes: panelsState.userNodes,
+  });
+  return { ...panelsState, savedProps: inserted.savedProps, userNodes: inserted.userNodes };
 };
 
 const addPanel = (panelsState: PanelsState, { tabId, layout, type, config, relatedConfigs }) => {
@@ -840,6 +897,14 @@ const panelsReducer = function(state: State, action: ActionTypes): State {
 
     case "MOVE_TAB":
       newState.persistedState.panels = moveTab(newState.persistedState.panels, action.payload);
+      break;
+
+    case "DUPLICATE_TAB":
+      newState.persistedState.panels = duplicateTabInPanel(newState.persistedState.panels, action.payload);
+      break;
+
+    case "PASTE_TAB":
+      newState.persistedState.panels = pasteTabInPanel(newState.persistedState.panels, action.payload);
       break;
 
     case "ADD_PANEL":

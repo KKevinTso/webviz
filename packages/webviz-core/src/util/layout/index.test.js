@@ -12,6 +12,7 @@ import {
   getSaveConfigsPayloadForAddedPanel,
   removePanelFromTabPanel,
   getPanelIdsInsideTabPanels,
+  getPanelIdsForSelectAll,
   createAddUpdates,
   addPanelToTab,
   replaceAndRemovePanels,
@@ -530,6 +531,39 @@ describe("layout", () => {
       expect(validateTabPanelConfig({ activeTabIdx: 1 })).toEqual(false);
       expect(validateTabPanelConfig({ tabs, activeTabIdx: 0 })).toEqual(true);
       expect(validateTabPanelConfig(undefined)).toEqual(false);
+    });
+  });
+
+  describe("getPanelIdsForSelectAll", () => {
+    const savedProps = {
+      "Tab!outer": {
+        activeTabIdx: 0,
+        tabs: [
+          {
+            title: "1",
+            layout: { direction: "row", first: "RawMessages!pose", second: "DiagnosticSummary!diag" },
+          },
+        ],
+      },
+    };
+
+    it("selects panels inside the current tab", () => {
+      expect(getPanelIdsForSelectAll("Tab!outer", savedProps, ["RawMessages!pose"])).toEqual([
+        "RawMessages!pose",
+        "DiagnosticSummary!diag",
+      ]);
+    });
+
+    it("selects visible panels inside a Tab when the layout itself is selected", () => {
+      expect(
+        getPanelIdsForSelectAll({ direction: "row", first: "Tab!outer", second: "3D Panel!view" }, savedProps, [])
+      ).toEqual(["RawMessages!pose", "DiagnosticSummary!diag", "3D Panel!view"]);
+    });
+
+    it("keeps top-level panels when the layout has no Tab panel", () => {
+      expect(
+        getPanelIdsForSelectAll({ direction: "row", first: "DiagnosticSummary!a", second: "RosOut!b" }, {}, [])
+      ).toEqual(["DiagnosticSummary!a", "RosOut!b"]);
     });
   });
 

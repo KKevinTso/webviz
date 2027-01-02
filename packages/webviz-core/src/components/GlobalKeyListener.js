@@ -7,11 +7,12 @@
 //  You may not use this file except in compliance with the License.
 import { useEventListener } from "@cruise-automation/hooks";
 import { useCallback, useMemo } from "react";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { bindActionCreators } from "redux";
 
 import { redoLayoutChange, undoLayoutChange } from "webviz-core/src/actions/layoutHistory";
-import { selectAllPanelIds } from "webviz-core/src/actions/mosaic";
+import { selectAllPanelIds, setLeftSidebarOpen, setLeftSidebarTab } from "webviz-core/src/actions/mosaic";
+import type { State } from "webviz-core/src/reducers";
 
 const inNativeUndoRedoElement = (eventTarget: EventTarget) => {
   if (eventTarget instanceof HTMLTextAreaElement) {
@@ -37,8 +38,14 @@ type Props = {|
 
 export default function GlobalKeyListener({ openSaveLayoutModal, openLayoutModal, history }: Props) {
   const dispatch = useDispatch();
+  const leftSidebarOpen = useSelector((state: State) => state.mosaic.leftSidebarOpen !== false);
+  const leftSidebarTab = useSelector((state: State) => state.mosaic.leftSidebarTab || "settings");
   const actions = useMemo(
-    () => bindActionCreators({ redoLayoutChange, undoLayoutChange, selectAllPanelIds }, dispatch),
+    () =>
+      bindActionCreators(
+        { redoLayoutChange, undoLayoutChange, selectAllPanelIds, setLeftSidebarOpen, setLeftSidebarTab },
+        dispatch
+      ),
     [dispatch]
   );
 
@@ -57,6 +64,21 @@ export default function GlobalKeyListener({ openSaveLayoutModal, openLayoutModal
     const lowercaseEventKey = e.key.toLowerCase();
     if (e.key === "?") {
       history.push(`/help${window.location.search}`);
+    }
+
+    if (e.key === "[") {
+      e.preventDefault();
+      actions.setLeftSidebarOpen(!leftSidebarOpen);
+      return;
+    }
+    if (e.key === ",") {
+      e.preventDefault();
+      if (leftSidebarOpen && leftSidebarTab === "settings") {
+        actions.setLeftSidebarOpen(false);
+      } else {
+        actions.setLeftSidebarTab("settings");
+      }
+      return;
     }
 
     if (!(e.ctrlKey || e.metaKey)) {
@@ -91,7 +113,7 @@ export default function GlobalKeyListener({ openSaveLayoutModal, openLayoutModal
       e.preventDefault();
       history.push(`/shortcuts${window.location.search}`);
     }
-  }, [openSaveLayoutModal, openLayoutModal, history, actions]);
+  }, [openSaveLayoutModal, openLayoutModal, history, actions, leftSidebarOpen, leftSidebarTab]);
 
   // Not using KeyListener because we want to preventDefault on [ctrl+z] but not on [z], and we want
   // to handle events when text areas have focus.

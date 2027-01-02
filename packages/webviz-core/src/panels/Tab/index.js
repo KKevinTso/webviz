@@ -17,6 +17,7 @@ import { usePanelContext } from "webviz-core/src/components/PanelContext";
 import { UnconnectedPanelLayout } from "webviz-core/src/components/PanelLayout";
 import { EmptyDropTarget } from "webviz-core/src/panels/Tab/EmptyDropTarget";
 import { TabbedToolbar } from "webviz-core/src/panels/Tab/TabbedToolbar";
+import { tabHasLayout } from "webviz-core/src/panels/Tab/tabClipboard";
 import { type DraggingTabPanelState, TabDndContext } from "webviz-core/src/panels/Tab/TabDndContext";
 import type { TabPanelConfig as Config } from "webviz-core/src/types/layouts";
 import type { SaveConfig } from "webviz-core/src/types/panels";
@@ -32,6 +33,25 @@ const SPanelCover = styled.div`
   z-index: 1;
   background: ${colors.DARK};
   position: absolute;
+`;
+
+const SConfirm = styled.div`
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  background: ${colors.DARK4};
+  border: 1px solid ${colors.DARK6};
+  padding: 16px;
+  min-width: 240px;
+`;
+
+const SConfirmActions = styled.div`
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
 `;
 
 type Props = { config: Config, saveConfig: SaveConfig<Config> };
@@ -51,6 +71,7 @@ function Tab({ config, saveConfig }: Props) {
     item: null,
     isOver: false,
   });
+  const [pendingCloseIdx, setPendingCloseIdx] = useState<?number>(null);
 
   // Create the actions used by the tab
   const selectTab = useCallback((idx) => {
@@ -61,11 +82,19 @@ function Tab({ config, saveConfig }: Props) {
     newTabs[idx] = { ...tabs[idx], title };
     saveConfig({ tabs: newTabs });
   }, [saveConfig, tabs]);
-  const removeTab = useCallback((idx) => {
+  const closeTab = useCallback((idx) => {
     const newTabs = tabs.slice(0, idx).concat(tabs.slice(idx + 1));
     const lastIdx = tabs.length - 1;
     saveConfig({ tabs: newTabs, activeTabIdx: activeTabIdx === lastIdx ? lastIdx - 1 : activeTabIdx });
+    setPendingCloseIdx(null);
   }, [activeTabIdx, saveConfig, tabs]);
+  const removeTab = useCallback((idx) => {
+    if (tabHasLayout(tabs[idx])) {
+      setPendingCloseIdx(idx);
+      return;
+    }
+    closeTab(idx);
+  }, [closeTab, tabs]);
   const addTab = useCallback(() => {
     const newTab = { title: `${tabs.length + 1}`, layout: null };
     saveConfig({ ...config, activeTabIdx: tabs.length, tabs: tabs.concat([newTab]) });
@@ -119,6 +148,19 @@ function Tab({ config, saveConfig }: Props) {
           <EmptyDropTarget mosaicId={mosaicId} tabId={panelId} />
         )}
         {preventTabDrop && <SPanelCover />}
+        {pendingCloseIdx != null && (
+          <SConfirm data-test="tab-close-confirm">
+            <div>Close this tab and its panels?</div>
+            <SConfirmActions>
+              <button type="button" data-test="tab-close-cancel" onClick={() => setPendingCloseIdx(null)}>
+                Cancel
+              </button>
+              <button type="button" data-test="tab-close-accept" onClick={() => closeTab(pendingCloseIdx)}>
+                Close tab
+              </button>
+            </SConfirmActions>
+          </SConfirm>
+        )}
       </Flex>
     </Flex>
   );

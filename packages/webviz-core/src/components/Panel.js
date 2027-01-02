@@ -31,7 +31,12 @@ import { useSelector, useDispatch } from "react-redux";
 import { bindActionCreators } from "redux";
 
 import styles from "./Panel.module.scss";
-import { addSelectedPanelId, removeSelectedPanelId, setSelectedPanelIds } from "webviz-core/src/actions/mosaic";
+import {
+  addSelectedPanelId,
+  isPanelSettingsSidebarOpen,
+  removeSelectedPanelId,
+  setSelectedPanelIds,
+} from "webviz-core/src/actions/mosaic";
 import {
   savePanelConfigs,
   saveFullPanelConfig,
@@ -131,6 +136,7 @@ export default function Panel<Config: PanelConfig>(
     const stableSavedProps = useRef(savedProps);
     stableSavedProps.current = savedProps;
     const selectedPanelIds = useSelector((state) => state.mosaic.selectedPanelIds);
+    const panelSettingsSidebarOpen = useSelector((state) => isPanelSettingsSidebarOpen(state.mosaic));
     const isSelected = selectedPanelIds.includes(childId);
     const isFocused = selectedPanelIds.length === 1 && selectedPanelIds[0] === childId; // the current panel is the only selected panel
 
@@ -258,7 +264,8 @@ export default function Panel<Config: PanelConfig>(
       }
       panelIdsToDeselect.push(...parentTabPanelIds);
 
-      const nextSelectedPanelIds = toggleSelection ? xor(selectedPanelIds, [panelId]) : [panelId];
+      const nextSelectedPanelIds =
+        toggleSelection && !panelSettingsSidebarOpen ? xor(selectedPanelIds, [panelId]) : [panelId];
       const nextValidSelectedPanelIds = without(nextSelectedPanelIds, ...panelIdsToDeselect);
       actions.setSelectedPanelIds(nextValidSelectedPanelIds);
 
@@ -266,7 +273,7 @@ export default function Panel<Config: PanelConfig>(
       if (nextValidSelectedPanelIds.length >= 2) {
         window.getSelection().removeAllRanges();
       }
-    }, [actions, savedProps, selectedPanelIds, tabId]);
+    }, [actions, panelSettingsSidebarOpen, savedProps, selectedPanelIds, tabId]);
 
     const onOverlayClick = useCallback((e) => {
       if (!fullScreen && quickActionsKeyPressed && childId != null) {
@@ -276,7 +283,7 @@ export default function Panel<Config: PanelConfig>(
 
       if (childId) {
         e.stopPropagation();
-        const toggleSelection = e.metaKey || shiftKeyPressed;
+        const toggleSelection = e.metaKey || e.ctrlKey || shiftKeyPressed;
         selectPanel(childId, toggleSelection);
       }
     }, [actions, childId, fullScreen, quickActionsKeyPressed, selectPanel, shiftKeyPressed]);
