@@ -290,26 +290,22 @@ function TablePanel({ config: rawConfig, saveConfig }: Props) {
     historySize: 1,
     format: "bobjects",
   });
+  const history = topicName ? messagesByTopic[topicName] || [] : [];
   const cachedGetMessagePathDataItems = useCachedGetMessagePathDataItems(evaluationPath ? [evaluationPath] : []);
   const { requestBackfill } = useMessagePipeline(
     useCallback((messagePipeline) => ({ requestBackfill: messagePipeline.requestBackfill }), [])
   );
   useEffect(() => {
-    if (subscribeTopics.length > 0 && requestBackfill) {
-      requestBackfill();
-    }
-  }, [requestBackfill, subscribeTopics]);
-  useEffect(() => {
-    if (!topicName || !requestBackfill) {
+    if (!topicName || !requestBackfill || history.length > 0) {
       return undefined;
     }
-    const timer = setTimeout(() => requestBackfill(), 50);
-    return () => clearTimeout(timer);
-  }, [requestBackfill, topicName]);
+    requestBackfill();
+    const timer = setInterval(() => requestBackfill(), 100);
+    return () => clearInterval(timer);
+  }, [history.length, requestBackfill, topicName]);
   const timeSeries = parsedPath && parsedPath.foxql ? foxqlHasTimeSeries(parsedPath.foxql) : false;
 
   const queriedItems = useMemo(() => {
-    const history = topicName ? messagesByTopic[topicName] || [] : [];
     const message = history[history.length - 1];
     if (!message || !evaluationPath) {
       return [];
@@ -319,7 +315,7 @@ function TablePanel({ config: rawConfig, saveConfig }: Props) {
       return [];
     }
     return queriedData.map((item) => ({ value: readValue(item.value) }));
-  }, [cachedGetMessagePathDataItems, evaluationPath, messagesByTopic, topicName]);
+  }, [cachedGetMessagePathDataItems, evaluationPath, history]);
 
   const rows = useMemo(() => rowsFromQueriedData(queriedItems), [queriedItems]);
   const columns = useMemo(() => columnsFromRows(rows), [rows]);
@@ -343,7 +339,6 @@ function TablePanel({ config: rawConfig, saveConfig }: Props) {
     if (timeSeries) {
       return "Time-series functions are not supported in the Table panel";
     }
-    const history = topicName ? messagesByTopic[topicName] || [] : [];
     if (!history.length) {
       return `Waiting for ${evaluationPath}`;
     }
