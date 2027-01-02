@@ -53,7 +53,12 @@ export default function RawMessagesIcons({ valueAction, basePath, onTopicPathCha
   return (
     <span>
       {plotableRosTypes.includes(primitiveType) && (
-        <Icon fade className={styles.icon} onClick={openPlotPanel(singleSlicePath)} tooltip="Line chart">
+        <Icon
+          fade
+          className={styles.icon}
+          onClick={openPlotPanel(singleSlicePath)}
+          tooltip="Plot"
+          dataTest="raw-messages-plot-button">
           <ChartLineVariantIcon />
         </Icon>
       )}

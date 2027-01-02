@@ -7,7 +7,7 @@
 //  You may not use this file except in compliance with the License.
 
 import { compact, uniq } from "lodash";
-import React, { useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useEffect, useCallback, useMemo, useRef, useState } from "react";
 import { hot } from "react-hot-loader/root";
 import { type Time, TimeUtil } from "rosbag";
 
@@ -28,6 +28,7 @@ import {
   getPlotDataByPath,
   mergePlotItemsByPath,
 } from "webviz-core/src/panels/Plot/plotRangeData";
+import { readDroppedFieldPath } from "webviz-core/src/panels/RawMessages/rawMessagesDrag";
 import type { PanelConfig } from "webviz-core/src/types/panels";
 import { useShallowMemo, useGetCurrentValue } from "webviz-core/src/util/hooks";
 import { fromSec, subtractTimes, toSec } from "webviz-core/src/util/time";
@@ -245,10 +246,34 @@ function Plot(props: Props) {
     downloadCsvFile(datasets, tooltips, xAxisVal);
   }, [datasets, tooltips, xAxisVal]);
 
+  const [dragOver, setDragOver] = useState(false);
+
   return (
     <div
       data-test="plot-panel"
+      data-drag-over={dragOver ? "true" : "false"}
       onContextMenu={onContextMenu}
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setDragOver(false);
+        const dropped = readDroppedFieldPath(event.dataTransfer);
+        if (!dropped) {
+          return;
+        }
+        saveConfig({
+          paths: uniq(
+            yAxisPaths
+              .concat([{ value: dropped, enabled: true, timestampMethod: "receiveTime" }])
+              .filter(({ value }) => value)
+          ),
+        });
+      }}
       style={{ display: "flex", flex: "1 1 auto", minHeight: 0 }}>
       <Flex col clip center style={{ position: "relative" }}>
         <PanelToolbar helpContent={helpContent} floating menuContent={plotMenu} />
