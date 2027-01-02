@@ -13,9 +13,11 @@ import uuid from "uuid";
 
 import renderToBody from "webviz-core/src/components/renderToBody";
 import WssErrorModal from "webviz-core/src/components/WssErrorModal";
+import { connectionGraphFromRosNodes } from "webviz-core/src/players/connectionGraph";
 import {
   type AdvertisePayload,
   type BobjectMessage,
+  type ConnectionGraphSnapshot,
   type Message,
   type Player,
   PlayerCapabilities,
@@ -42,7 +44,11 @@ import "roslib/build/roslib";
 const ROSLIB = window.ROSLIB;
 
 const disconnectedCapabilities = [PlayerCapabilities.advertise];
-const connectedCapabilities = [PlayerCapabilities.advertise, PlayerCapabilities.callService];
+const connectedCapabilities = [
+  PlayerCapabilities.advertise,
+  PlayerCapabilities.callService,
+  PlayerCapabilities.connectionGraph,
+];
 const NO_WARNINGS = Object.freeze({});
 
 // Connects to `rosbridge_server` instance using `roslibjs`. Currently doesn't support seeking or
@@ -71,6 +77,20 @@ export default class RosbridgePlayer implements Player {
   _parsedTopics: Set<string> = new Set();
   _receivedBytes: number = 0;
   _services: ServiceInfo[] = [];
+  _connectionGraph: ?ConnectionGraphSnapshot;
+  _connectionGraphReady: boolean = false;
+  _connectionGraphSupported: boolean = true;
+  _connectionGraphTimeout: ?TimeoutID;
+
+  _liveCapabilities = () => {
+    if (!this._rosClient) {
+      return disconnectedCapabilities;
+    }
+    if (!this._connectionGraphSupported) {
+      return [PlayerCapabilities.advertise, PlayerCapabilities.callService];
+    }
+    return connectedCapabilities;
+  };
 
   constructor(url: string) {
     this._url = url;
@@ -105,6 +125,7 @@ export default class RosbridgePlayer implements Player {
       }
       this._rosClient = rosClient;
       this._requestTopics();
+      this._requestConnectionGraph();
     });
 
     rosClient.on("error", (error) => {
@@ -115,6 +136,7 @@ export default class RosbridgePlayer implements Player {
 
     rosClient.on("close", () => {
       clearTimeout(this._requestTopicsTimeout);
+      clearTimeout(this._connectionGraphTimeout);
       for (const topicName in this._topicSubscriptions) {
         this._topicSubscriptions[topicName].unsubscribe();
         delete this._topicSubscriptions[topicName];
@@ -122,6 +144,9 @@ export default class RosbridgePlayer implements Player {
       rosClient.close();
       delete this._rosClient;
       this._services = [];
+      this._connectionGraph = undefined;
+      this._connectionGraphReady = false;
+      this._connectionGraphSupported = true;
       this._emitState();
 
       // Try connecting again.
@@ -206,7 +231,7 @@ export default class RosbridgePlayer implements Player {
         showSpinner: true,
         showInitializing: !!this._rosClient,
         progress: {},
-        capabilities: this._rosClient ? connectedCapabilities : disconnectedCapabilities,
+        capabilities: this._liveCapabilities(),
         playerId: this._id,
         activeData: undefined,
       });
@@ -225,7 +250,7 @@ export default class RosbridgePlayer implements Player {
       showSpinner: !this._rosClient,
       showInitializing: false,
       progress: {},
-      capabilities: this._rosClient ? connectedCapabilities : disconnectedCapabilities,
+      capabilities: this._liveCapabilities(),
       playerId: this._id,
 
       activeData: {
@@ -246,9 +271,76 @@ export default class RosbridgePlayer implements Player {
         parsedMessageDefinitionsByTopic: this._parsedMessageDefinitionsByTopic,
         playerWarnings: NO_WARNINGS,
         services: this._services,
+        connectionGraph: this._connectionGraph,
+        connectionGraphReady: this._connectionGraphReady,
       },
     });
   });
+
+  _callRosapi = (name: string, serviceType: string, request: any): Promise<any> => {
+    const rosClient = this._rosClient;
+    if (!rosClient) {
+      return Promise.reject(new Error("Rosbridge is not connected."));
+    }
+    return new Promise((resolve, reject) => {
+      const service = new ROSLIB.Service({ ros: rosClient, name, serviceType });
+      service.callService(request || {}, resolve, (error) => {
+        reject(error instanceof Error ? error : new Error(typeof error === "string" ? error : "rosapi call failed"));
+      });
+    });
+  };
+
+  _requestConnectionGraph = () => {
+    clearTimeout(this._connectionGraphTimeout);
+    const rosClient = this._rosClient;
+    if (!rosClient || this._closed) {
+      return;
+    }
+    Promise.all([
+      this._callRosapi("/rosapi/nodes", "rosapi/Nodes", {}),
+      this._callRosapi("/rosapi/services", "rosapi/Services", {}).catch(() => ({ services: [] })),
+    ])
+      .then(async ([nodesResult, servicesResult]) => {
+        const nodeNames = Array.isArray(nodesResult && nodesResult.nodes) ? nodesResult.nodes : [];
+        const details = await Promise.all(
+          nodeNames.map((node) =>
+            this._callRosapi("/rosapi/node_details", "rosapi/NodeDetails", { node }).then(
+              (detail) => ({
+                name: node,
+                publishing: (detail && detail.publishing) || [],
+                subscribing: (detail && (detail.subscribing || detail.subscribed)) || [],
+                services: (detail && detail.services) || [],
+              }),
+              () => ({ name: node, publishing: [], subscribing: [], services: [] })
+            )
+          )
+        );
+        if (this._closed || this._rosClient !== rosClient) {
+          return;
+        }
+        this._connectionGraphSupported = true;
+        this._connectionGraph = connectionGraphFromRosNodes(
+          details,
+          Array.isArray(servicesResult && servicesResult.services) ? servicesResult.services : []
+        );
+        this._connectionGraphReady = true;
+        this._emitState();
+      })
+      .catch(() => {
+        if (this._closed || this._rosClient !== rosClient) {
+          return;
+        }
+        this._connectionGraphSupported = false;
+        this._connectionGraph = undefined;
+        this._connectionGraphReady = false;
+        this._emitState();
+      })
+      .then(() => {
+        if (!this._closed && this._rosClient === rosClient) {
+          this._connectionGraphTimeout = setTimeout(this._requestConnectionGraph, 2000);
+        }
+      });
+  };
 
   _requestServices = () => {
     const rosClient = this._rosClient;
@@ -290,6 +382,7 @@ export default class RosbridgePlayer implements Player {
 
   close() {
     this._closed = true;
+    clearTimeout(this._connectionGraphTimeout);
     if (this._rosClient) {
       this._rosClient.close();
     }

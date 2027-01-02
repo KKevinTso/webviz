@@ -234,4 +234,69 @@ describe("FoxgloveWebsocketPlayer parameters", () => {
     await expect(pending).resolves.toEqual({ sum: 5, a: 2, b: 3 });
     player.close();
   });
+
+  it("subscribes to connection graph updates and applies live topology changes", async () => {
+    const player = new FoxgloveWebsocketPlayer("ws://localhost:8765");
+    const states = [];
+    player.setListener(async (state) => {
+      states.push(state);
+    });
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.receive({
+      op: "serverInfo",
+      name: "graph-test",
+      capabilities: ["connectionGraph"],
+    });
+    await tick();
+    expect(states[states.length - 1].capabilities).toContain("connectionGraph");
+    expect(socket.sent.some((item) => typeof item === "string" && item.includes("subscribeConnectionGraph"))).toBe(
+      true
+    );
+
+    socket.receive({
+      op: "advertise",
+      channels: [
+        {
+          id: 1,
+          topic: "/camera",
+          encoding: "json",
+          schemaName: "camera",
+          schema: JSON.stringify({ type: "object", properties: { ok: { type: "boolean" } } }),
+          schemaEncoding: "jsonschema",
+        },
+      ],
+    });
+    socket.receive({
+      op: "connectionGraphUpdate",
+      publishedTopics: [{ name: "/camera", publisherIds: ["/camera_driver"] }],
+      subscribedTopics: [{ name: "/camera", subscriberIds: ["/perception"] }],
+      advertisedServices: [{ name: "/reset", providerIds: ["/perception"] }],
+      removedTopics: [],
+      removedServices: [],
+    });
+    await tick();
+    let latest = states[states.length - 1];
+    expect(latest.activeData.connectionGraphReady).toBe(true);
+    expect(latest.activeData.connectionGraph.publishedTopics).toEqual([
+      { name: "/camera", publisherIds: ["/camera_driver"] },
+    ]);
+    expect(latest.activeData.connectionGraph.advertisedServices).toEqual([
+      { name: "/reset", providerIds: ["/perception"] },
+    ]);
+
+    socket.receive({
+      op: "connectionGraphUpdate",
+      publishedTopics: [{ name: "/camera", publisherIds: ["/camera_driver", "/logger"] }],
+      advertisedServices: [],
+      removedServices: ["/reset"],
+    });
+    await tick();
+    latest = states[states.length - 1];
+    expect(latest.activeData.connectionGraph.publishedTopics).toEqual([
+      { name: "/camera", publisherIds: ["/camera_driver", "/logger"] },
+    ]);
+    expect(latest.activeData.connectionGraph.advertisedServices).toEqual([]);
+    player.close();
+  });
 });
