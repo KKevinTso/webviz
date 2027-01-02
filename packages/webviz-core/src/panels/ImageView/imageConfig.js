@@ -21,6 +21,12 @@ export type ImageOverlayConfig = {|
   rotation: 0 | 90 | 180 | 270,
 |};
 
+export type TransformFrameConfig = {|
+  visible: boolean,
+  translation: {| x: number, y: number, z: number |},
+  rotationRpy: {| roll: number, pitch: number, yaw: number |},
+|};
+
 export type ImageCustomLayer = {|
   id: string,
   type: "grid" | "urdf" | "mesh",
@@ -60,6 +66,11 @@ export type ImagePanelConfig = {|
   enabledTransformTopics: string[],
   showTransforms: boolean,
   transformLabelScale: number,
+  transformAxisScale: number,
+  transformLineWidth: number,
+  transformLineColor: string,
+  showTransformLabels: boolean,
+  transformFrames: { [string]: TransformFrameConfig },
   customLayers: ImageCustomLayer[],
   renderStats: boolean,
   backgroundColor: string,
@@ -110,6 +121,11 @@ export const DEFAULT_IMAGE_CONFIG: ImagePanelConfig = {
   enabledTransformTopics: [],
   showTransforms: false,
   transformLabelScale: 1,
+  transformAxisScale: 0.2,
+  transformLineWidth: 2,
+  transformLineColor: "#ff5555",
+  showTransformLabels: true,
+  transformFrames: {},
   customLayers: [],
   renderStats: false,
   backgroundColor: "#000000",
@@ -176,6 +192,25 @@ function mergeOverlay(raw: any, index: number): ImageOverlayConfig {
   };
 }
 
+function mergeTransformFrame(raw: any): TransformFrameConfig {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const translation = source.translation && typeof source.translation === "object" ? source.translation : {};
+  const rotation = source.rotationRpy && typeof source.rotationRpy === "object" ? source.rotationRpy : {};
+  return {
+    visible: source.visible !== false,
+    translation: {
+      x: asNumber(translation.x, 0),
+      y: asNumber(translation.y, 0),
+      z: asNumber(translation.z, 0),
+    },
+    rotationRpy: {
+      roll: asNumber(rotation.roll, 0),
+      pitch: asNumber(rotation.pitch, 0),
+      yaw: asNumber(rotation.yaw, 0),
+    },
+  };
+}
+
 function mergeCustomLayer(raw: any, index: number): ImageCustomLayer {
   const source = raw && typeof raw === "object" ? raw : {};
   const type = source.type === "urdf" || source.type === "mesh" ? source.type : "grid";
@@ -199,6 +234,12 @@ export function mergeImageConfig(config: ?{ [string]: mixed } | ImagePanelConfig
   const overlays = Array.isArray(raw.overlays) ? raw.overlays.map(mergeOverlay) : [];
   const customLayers = Array.isArray(raw.customLayers) ? raw.customLayers.map(mergeCustomLayer) : [];
   const topicSync = raw.topicSync && typeof raw.topicSync === "object" ? { ...raw.topicSync } : {};
+  const transformFrames = {};
+  if (raw.transformFrames && typeof raw.transformFrames === "object") {
+    Object.keys(raw.transformFrames).forEach((frame) => {
+      transformFrames[frame] = mergeTransformFrame(raw.transformFrames[frame]);
+    });
+  }
   return {
     ...DEFAULT_IMAGE_CONFIG,
     cameraTopic: asString(raw.cameraTopic, DEFAULT_IMAGE_CONFIG.cameraTopic),
@@ -233,6 +274,11 @@ export function mergeImageConfig(config: ?{ [string]: mixed } | ImagePanelConfig
       : [],
     showTransforms: asBool(raw.showTransforms, false),
     transformLabelScale: asNumber(raw.transformLabelScale, 1),
+    transformAxisScale: asNumber(raw.transformAxisScale, 0.2),
+    transformLineWidth: asNumber(raw.transformLineWidth, 2),
+    transformLineColor: asString(raw.transformLineColor, "#ff5555"),
+    showTransformLabels: raw.showTransformLabels !== false,
+    transformFrames,
     customLayers,
     renderStats: asBool(raw.renderStats, false),
     backgroundColor: asString(raw.backgroundColor, "#000000"),

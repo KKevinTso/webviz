@@ -6,6 +6,9 @@
 //  found in the LICENSE file in the root directory of this source tree.
 //  You may not use this file except in compliance with the License.
 
+import fs from "fs";
+import path from "path";
+
 import { collectInspectableAnnotations, hitTestAnnotation, mergeAnnotationMetadata } from "./annotationInspect";
 import { cameraIntrinsics, ImageTransformTree, projectCameraPoint } from "./cameraProjection";
 import { rainbowColor, scaleValue, turboColor } from "./colorMaps";
@@ -18,6 +21,7 @@ import {
 } from "./imageConfig";
 import { applyOrientationToImageData, overlayMatchError, orientedSize } from "./imageGeometry";
 import { getImageSynchronizingReducers, stampFromPipelineMessage } from "./imageSync";
+import { convertUpAxis, parseMeshBytes } from "./meshLoad";
 import { stampFromImageRelatedMessage } from "./messageStamp";
 import { compositeOverlay } from "./overlayComposite";
 import { build3dDrawCommands, pointCloudXYZ } from "./project3d";
@@ -294,5 +298,170 @@ describe("Image settings helpers", () => {
     expect(markerCommands.filter((command) => command.kind === "polyline").length).toBeGreaterThan(0);
     expect(sceneCommands.filter((command) => command.kind === "polyline").length).toBeGreaterThan(0);
     expect(sceneCommands[0].color).toMatch(/51,\s*102,\s*255/);
+  });
+
+  it("loads STL, OBJ, COLLADA, and glTF triangles and applies mesh up-axis", () => {
+    const fixture = (name) =>
+      parseMeshBytes(fs.readFileSync(path.join(__dirname, "../../../public/fixtures", name)), name);
+    expect(fixture("image-fin.stl").triangles.length).toBeGreaterThan(0);
+    expect(fixture("image-wedge.obj").triangles.length).toBeGreaterThan(0);
+    expect(fixture("image-fin.dae").upAxis).toBe("y");
+    expect(fixture("image-cube.glb").triangles.length).toBeGreaterThan(0);
+    expect(convertUpAxis({ x: 0, y: 1, z: 0 }, "y")).toEqual({ x: 0, y: -0, z: 1 });
+
+    const cameraInfo = {
+      K: [90, 0, 80, 0, 90, 60, 0, 0, 1],
+      P: [90, 0, 80, 0, 0, 90, 60, 0, 0, 0, 1, 0],
+      D: [],
+      R: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      distortion_model: "",
+      width: 160,
+      height: 120,
+      header: { frame_id: "camera", stamp: { sec: 0, nsec: 0 } },
+    };
+    const tree = new ImageTransformTree();
+    tree.addMessages([
+      {
+        datatype: "tf2_msgs/TFMessage",
+        message: {
+          transforms: [
+            {
+              header: { frame_id: "camera", stamp: { sec: 0, nsec: 0 } },
+              child_frame_id: "base_link",
+              transform: { translation: { x: 0, y: 0, z: 2 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+            },
+          ],
+        },
+      },
+    ]);
+    const mesh = fixture("image-fin.stl");
+    const project = (meshUpAxis) =>
+      build3dDrawCommands({
+        messages: [
+          {
+            topic: "/camera/mesh_stl",
+            datatype: "visualization_msgs/Marker",
+            message: {
+              header: { frame_id: "base_link" },
+              type: 10,
+              action: 0,
+              pose: { position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+              scale: { x: 1, y: 1, z: 1 },
+              color: { r: 0.1, g: 0.8, b: 1, a: 1 },
+              mesh_resource: "/fixtures/image-fin.stl",
+            },
+          },
+        ],
+        transforms: tree,
+        cameraInfo,
+        cameraFrame: "camera",
+        rectify: true,
+        near: 0.01,
+        far: 1000,
+        labelScale: 1,
+        showTransforms: false,
+        transformLabelScale: 1,
+        customLayers: [],
+        meshUpAxis,
+        meshes: { "/fixtures/image-fin.stl": mesh },
+      });
+    const zUp = project("z").find((command) => command.kind === "triangles");
+    const yUp = project("y").find((command) => command.kind === "triangles");
+    expect(zUp && zUp.kind === "triangles" && zUp.triangles.length).toBeGreaterThan(0);
+    expect(yUp && yUp.kind === "triangles" && yUp.triangles.length).toBeGreaterThan(0);
+    expect(JSON.stringify(zUp)).not.toEqual(JSON.stringify(yUp));
+  });
+
+  it("projects SceneEntity triangles, model meshes, and occupied voxels", () => {
+    const cameraInfo = {
+      K: [90, 0, 80, 0, 90, 60, 0, 0, 1],
+      P: [90, 0, 80, 0, 0, 90, 60, 0, 0, 0, 1, 0],
+      D: [],
+      R: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      distortion_model: "",
+      width: 160,
+      height: 120,
+      header: { frame_id: "camera", stamp: { sec: 0, nsec: 0 } },
+    };
+    const tree = new ImageTransformTree();
+    tree.addMessages([
+      {
+        datatype: "tf2_msgs/TFMessage",
+        message: {
+          transforms: [
+            {
+              header: { frame_id: "camera", stamp: { sec: 0, nsec: 0 } },
+              child_frame_id: "base_link",
+              transform: { translation: { x: 0, y: 0, z: 2 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+            },
+          ],
+        },
+      },
+    ]);
+    const mesh = parseMeshBytes(
+      fs.readFileSync(path.join(__dirname, "../../../public/fixtures/image-cube.glb")),
+      "image-cube.glb"
+    );
+    const commands = build3dDrawCommands({
+      messages: [
+        {
+          topic: "/camera/scene_mesh",
+          datatype: "foxglove.SceneUpdate",
+          message: {
+            entities: [
+              {
+                frame_id: "base_link",
+                triangles: [
+                  {
+                    pose: { position: { x: -0.15, y: 0.05, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+                    points: [{ x: -0.35, y: -0.2, z: 0 }, { x: 0.35, y: -0.2, z: 0 }, { x: 0, y: 0.35, z: 0 }],
+                    color: { r: 1, g: 0.85, b: 0.1, a: 1 },
+                  },
+                ],
+                models: [
+                  {
+                    pose: { position: { x: 0.45, y: 0.1, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+                    scale: { x: 0.7, y: 0.7, z: 0.7 },
+                    url: "/fixtures/image-cube.glb",
+                    override_color: true,
+                    color: { r: 0.3, g: 0.6, b: 1, a: 1 },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        {
+          topic: "/camera/voxels",
+          datatype: "foxglove.VoxelGrid",
+          message: {
+            frame_id: "base_link",
+            pose: { position: { x: -0.36, y: -0.12, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+            row_count: 2,
+            column_count: 3,
+            cell_size: { x: 0.18, y: 0.18, z: 0.18 },
+            slice_stride: 6,
+            row_stride: 3,
+            cell_stride: 1,
+            data: [1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1],
+          },
+        },
+      ],
+      transforms: tree,
+      cameraInfo,
+      cameraFrame: "camera",
+      rectify: true,
+      near: 0.01,
+      far: 1000,
+      labelScale: 1,
+      showTransforms: false,
+      transformLabelScale: 1,
+      customLayers: [],
+      meshUpAxis: "z",
+      meshes: { "/fixtures/image-cube.glb": mesh },
+    });
+    const triangles = commands.find((command) => command.kind === "triangles");
+    expect(triangles && triangles.kind === "triangles" && triangles.triangles.length).toBeGreaterThan(2);
+    expect(commands.some((command) => command.kind === "polyline")).toBe(false);
   });
 });

@@ -35,8 +35,9 @@ import ImageSettings from "./ImageSettings";
 import { getImageSynchronizingReducers, stampFromPipelineMessage } from "./imageSync";
 import helpContent from "./index.help.md";
 import style from "./index.module.scss";
+import { loadMeshUrl, type LoadedMesh } from "./meshLoad";
 import { normalizeCameraInfo, normalizeImageMessage } from "./normalizeImage";
-import { build3dDrawCommands } from "./project3d";
+import { build3dDrawCommands, collectMeshUrls } from "./project3d";
 import { getCameraInfoTopic, getCameraNamespace, getRelatedMarkerTopics, getMarkerOptions, groupTopics } from "./util";
 import Autocomplete from "webviz-core/src/components/Autocomplete";
 import ChildToggle from "webviz-core/src/components/ChildToggle";
@@ -66,6 +67,7 @@ import { deepParse, isBobject } from "webviz-core/src/util/binaryObjects";
 import { WEBVIZ_ICON_MSGS$WEBVIZ_2D_ICON_ARRAY } from "webviz-core/src/util/globalConstants";
 import { useShallowMemo, useDeepMemo } from "webviz-core/src/util/hooks";
 import naturalSort from "webviz-core/src/util/naturalSort";
+import { quaternionFromRpy } from "webviz-core/src/util/quaternionFromEuler";
 import { getTopicsByTopicName } from "webviz-core/src/util/selectors";
 import { colors as sharedColors } from "webviz-core/src/util/sharedStyleConstants";
 import { formatTimeRaw } from "webviz-core/src/util/time";
@@ -241,6 +243,7 @@ function ImageView(props: Props) {
   const clickPublisher = React.useRef(null);
   const hoverPublisher = React.useRef(null);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [loadedMeshes, setLoadedMeshes] = React.useState<{ [string]: LoadedMesh }>({});
   // For looking up datatype by topic name.
   const topicsKeyByTopicName = useMemo(() => keyBy(topics, "name"), [topics]);
   const isDemoMode = useExperimentalFeature("demoMode");
@@ -487,6 +490,16 @@ function ImageView(props: Props) {
       cameraInfo.header?.frame_id ||
       "";
     const tree = new ImageTransformTree();
+    const frameSettings = {};
+    Object.keys(config.transformFrames || {}).forEach((frame) => {
+      const settings = config.transformFrames[frame];
+      frameSettings[frame] = {
+        visible: settings.visible,
+        translation: settings.translation,
+        rotation: quaternionFromRpy(settings.rotationRpy || { roll: 0, pitch: 0, yaw: 0 }),
+      };
+    });
+    tree.setFrameSettings(frameSettings);
     extraTopics.forEach((topic) => {
       const item = parsedExtra[topic] || parsedFrame?.[topic];
       if (item && topicsKeyByTopicName[topic] && isTransformTopic(topicsKeyByTopicName[topic])) {
@@ -523,6 +536,13 @@ function ImageView(props: Props) {
       transformLabelScale: config.transformLabelScale,
       customLayers,
       meshUpAxis: config.meshUpAxis,
+      ignoreColladaUpAxis: config.ignoreColladaUpAxis,
+      meshes: loadedMeshes,
+      transformFrames: config.transformFrames,
+      transformAxisScale: config.transformAxisScale,
+      transformLineWidth: config.transformLineWidth,
+      transformLineColor: config.transformLineColor,
+      showTransformLabels: config.showTransformLabels,
     });
   }, [
     rectify,
@@ -538,10 +558,77 @@ function ImageView(props: Props) {
     config.showTransforms,
     config.transformLabelScale,
     config.meshUpAxis,
+    config.ignoreColladaUpAxis,
+    config.transformFrames,
+    config.transformAxisScale,
+    config.transformLineWidth,
+    config.transformLineColor,
+    config.showTransformLabels,
+    loadedMeshes,
     resolveTopic,
     parsedExtra,
     topicsKeyByTopicName,
   ]);
+
+  const meshUrls = useMemo(() => {
+    const messages3d = config.enabled3dTopics
+      .map(resolveTopic)
+      .map((topic) => {
+        const item = parsedExtra[topic] || parsedFrame?.[topic];
+        const datatype = topicsKeyByTopicName[topic] && topicsKeyByTopicName[topic].datatype;
+        return item && datatype ? { datatype, message: item.message } : null;
+      })
+      .filter(Boolean);
+    const customLayers = config.customLayers.map((layer) => {
+      if (layer.type === "urdf" && !layer.xml && layer.topic) {
+        const item = parsedExtra[resolveTopic(layer.topic)];
+        return { ...layer, xml: item && item.message ? String(item.message.data || "") : "" };
+      }
+      return layer;
+    });
+    return collectMeshUrls(messages3d, customLayers);
+  }, [config.enabled3dTopics, config.customLayers, parsedExtra, parsedFrame, resolveTopic, topicsKeyByTopicName]);
+
+  useEffect(() => {
+    let cancelled = false;
+    meshUrls.forEach((url) => {
+      if (loadedMeshes[url]) {
+        return;
+      }
+      loadMeshUrl(url)
+        .then((mesh) => {
+          if (!cancelled) {
+            setLoadedMeshes((previous) => ({ ...previous, [url]: mesh }));
+          }
+        })
+        .catch(() => {
+          // A missing mesh stays unprojected; the marker is not replaced with a label.
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [meshUrls, loadedMeshes]);
+
+  const visibleTransformFrames = useMemo(() => {
+    const frames = new Set<string>();
+    extraTopics.forEach((topic) => {
+      const item = parsedExtra[topic];
+      if (!item || !topicsKeyByTopicName[topic] || !isTransformTopic(topicsKeyByTopicName[topic])) {
+        return;
+      }
+      const transforms = item.message && item.message.transforms ? item.message.transforms : [];
+      transforms.forEach((transform) => {
+        if (transform.child_frame_id) {
+          frames.add(String(transform.child_frame_id).replace(/^\//, ""));
+        }
+        if (transform.header && transform.header.frame_id) {
+          frames.add(String(transform.header.frame_id).replace(/^\//, ""));
+        }
+      });
+    });
+    return [...frames].sort();
+  }, [extraTopics, parsedExtra, topicsKeyByTopicName]);
 
   const overlayRenderItems = useMemo(() => {
     return config.overlays
@@ -897,6 +984,7 @@ function ImageView(props: Props) {
             singleChannel={isSingleChannelEncoding(currentEncoding)}
             canPublish={canPublish}
             locationTopics={locationTopics}
+            transformFrames={visibleTransformFrames}
             saveConfig={saveConfig}
           />
         ) : null}

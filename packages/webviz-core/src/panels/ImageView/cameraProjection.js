@@ -69,17 +69,52 @@ export function applyPose(pose: Pose3, point: Vec3): Vec3 {
   };
 }
 
+export type TransformFrameSettings = {|
+  visible?: boolean,
+  translation?: Vec3,
+  rotation?: Quat,
+|};
+
+function applyParentOffset(pose: Pose3, settings: ?TransformFrameSettings): Pose3 {
+  if (!settings || (!settings.translation && !settings.rotation)) {
+    return pose;
+  }
+  const offsetPose: Pose3 = {
+    position: settings.translation || { x: 0, y: 0, z: 0 },
+    orientation: settings.rotation || IDENTITY_QUAT,
+  };
+  // Offsets are relative to the parent frame: rotate the child, then shift the origin.
+  const rotated = quatRotate(offsetPose.orientation, pose.position);
+  return {
+    position: {
+      x: offsetPose.position.x + rotated.x,
+      y: offsetPose.position.y + rotated.y,
+      z: offsetPose.position.z + rotated.z,
+    },
+    orientation: quatMultiply(offsetPose.orientation, pose.orientation),
+  };
+}
+
 export class ImageTransformTree {
   edges: Edge[] = [];
+  frameSettings: { [string]: TransformFrameSettings } = {};
+
+  setFrameSettings(frameSettings: { [string]: TransformFrameSettings }) {
+    this.frameSettings = frameSettings || {};
+  }
 
   addMessages(messages: Array<{ message: any, datatype?: string, receiveTime?: any }>) {
     for (const item of messages) {
       const stamped = extractStampedTransforms(item.message, item.datatype, item.receiveTime || { sec: 0, nsec: 0 });
       for (const transform of stamped) {
+        const child = stripLeadingSlash(transform.childFrame);
         this.edges.push({
           parent: transform.parentFrame,
           child: transform.childFrame,
-          pose: transform.pose,
+          pose: applyParentOffset(
+            transform.pose,
+            this.frameSettings[child] || this.frameSettings[transform.childFrame]
+          ),
         });
       }
     }

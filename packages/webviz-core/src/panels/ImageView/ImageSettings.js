@@ -8,7 +8,13 @@
 
 import React from "react";
 
-import { nextOverlayId, type ImageCustomLayer, type ImageOverlayConfig, type ImagePanelConfig } from "./imageConfig";
+import {
+  nextOverlayId,
+  type ImageCustomLayer,
+  type ImageOverlayConfig,
+  type ImagePanelConfig,
+  type TransformFrameConfig,
+} from "./imageConfig";
 import { isImageAnnotationDatatype, isImageDatatype } from "./imageDatatypes";
 import { is3dOverlayDatatype } from "./project3d";
 import { isTransformTopic } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
@@ -22,6 +28,7 @@ type Props = {|
   singleChannel: boolean,
   canPublish: boolean,
   locationTopics: Topic[],
+  transformFrames: string[],
   saveConfig: ($Shape<ImagePanelConfig>) => void,
 |};
 
@@ -69,8 +76,23 @@ export default function ImageSettings({
   singleChannel,
   canPublish,
   locationTopics,
+  transformFrames,
   saveConfig,
 }: Props) {
+  const frameConfig = (frame: string): TransformFrameConfig =>
+    config.transformFrames[frame] || {
+      visible: true,
+      translation: { x: 0, y: 0, z: 0 },
+      rotationRpy: { roll: 0, pitch: 0, yaw: 0 },
+    };
+  const saveFrame = (frame: string, patch: $Shape<TransformFrameConfig>) => {
+    saveConfig({
+      transformFrames: {
+        ...config.transformFrames,
+        [frame]: { ...frameConfig(frame), ...patch },
+      },
+    });
+  };
   const imageTopics = topics.filter((topic) => isImageDatatype(topic.datatype));
   const topics3d = topics.filter((topic) => is3dOverlayDatatype(topic.datatype));
   const transformTopics = topics.filter((topic) => isTransformTopic(topic));
@@ -410,7 +432,7 @@ export default function ImageSettings({
           onChange={(ignoreColladaUpAxis) => saveConfig({ ignoreColladaUpAxis })}
         />
         <div style={{ fontSize: 11, color: "#aaa", marginBottom: 6 }}>
-          This local Image panel does not load COLLADA, STL, or OBJ meshes. Marker mesh resources are drawn as labels.
+          STL and OBJ use Mesh up-axis. COLLADA uses the file up-axis unless Ignore COLLADA up-axis is on. glTF is Y-up.
         </div>
         <label style={labelStyle}>
           Mesh up-axis
@@ -529,6 +551,114 @@ export default function ImageSettings({
             }}
           />
         ))}
+        <Checkbox
+          label="Labels"
+          checked={config.showTransformLabels}
+          dataTest="image-setting-transform-labels"
+          onChange={(showTransformLabels) => saveConfig({ showTransformLabels })}
+        />
+        <label style={labelStyle}>
+          Axis scale
+          <input
+            data-test="image-setting-transform-axis-scale"
+            type="number"
+            step="0.05"
+            value={config.transformAxisScale}
+            onChange={(event) => saveConfig({ transformAxisScale: Number(event.target.value) })}
+          />
+        </label>
+        <label style={labelStyle}>
+          Line width
+          <input
+            data-test="image-setting-transform-line-width"
+            type="number"
+            step="1"
+            value={config.transformLineWidth}
+            onChange={(event) => saveConfig({ transformLineWidth: Number(event.target.value) })}
+          />
+        </label>
+        <label style={labelStyle}>
+          Line color
+          <input
+            data-test="image-setting-transform-line-color"
+            type="color"
+            value={config.transformLineColor}
+            onChange={(event) => saveConfig({ transformLineColor: event.target.value })}
+          />
+        </label>
+        {transformFrames.map((frame) => {
+          const settings = frameConfig(frame);
+          return (
+            <div key={frame} style={{ border: "1px solid #333", padding: 6, marginTop: 8 }}>
+              <Checkbox
+                label={frame}
+                checked={settings.visible}
+                dataTest={`image-transform-frame-${frame}`}
+                onChange={(visible) => saveFrame(frame, { visible })}
+              />
+              <label style={labelStyle}>
+                Translation offset
+                <input
+                  data-test={`image-transform-offset-x-${frame}`}
+                  type="number"
+                  step="0.05"
+                  value={settings.translation.x}
+                  onChange={(event) =>
+                    saveFrame(frame, { translation: { ...settings.translation, x: Number(event.target.value) } })
+                  }
+                />
+                <input
+                  data-test={`image-transform-offset-y-${frame}`}
+                  type="number"
+                  step="0.05"
+                  value={settings.translation.y}
+                  onChange={(event) =>
+                    saveFrame(frame, { translation: { ...settings.translation, y: Number(event.target.value) } })
+                  }
+                />
+                <input
+                  data-test={`image-transform-offset-z-${frame}`}
+                  type="number"
+                  step="0.05"
+                  value={settings.translation.z}
+                  onChange={(event) =>
+                    saveFrame(frame, { translation: { ...settings.translation, z: Number(event.target.value) } })
+                  }
+                />
+              </label>
+              <label style={labelStyle}>
+                Rotation offset
+                <input
+                  data-test={`image-transform-rpy-roll-${frame}`}
+                  type="number"
+                  step="0.05"
+                  value={settings.rotationRpy.roll}
+                  onChange={(event) =>
+                    saveFrame(frame, { rotationRpy: { ...settings.rotationRpy, roll: Number(event.target.value) } })
+                  }
+                />
+                <input
+                  data-test={`image-transform-rpy-pitch-${frame}`}
+                  type="number"
+                  step="0.05"
+                  value={settings.rotationRpy.pitch}
+                  onChange={(event) =>
+                    saveFrame(frame, { rotationRpy: { ...settings.rotationRpy, pitch: Number(event.target.value) } })
+                  }
+                />
+                <input
+                  data-test={`image-transform-rpy-yaw-${frame}`}
+                  type="number"
+                  step="0.05"
+                  value={settings.rotationRpy.yaw}
+                  onChange={(event) =>
+                    saveFrame(frame, { rotationRpy: { ...settings.rotationRpy, yaw: Number(event.target.value) } })
+                  }
+                />
+              </label>
+            </div>
+          );
+        })}
       </Section>
 
       <Section title="Topics">

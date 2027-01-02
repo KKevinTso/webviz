@@ -296,6 +296,8 @@ SCENE_SCHEMA = {
                                 "pose": POSE,
                                 "points": {"type": "array", "items": VEC3},
                                 "color": COLOR,
+                                "indices": {"type": "array", "items": {"type": "integer"}},
+                                "colors": {"type": "array", "items": COLOR},
                             },
                         },
                     },
