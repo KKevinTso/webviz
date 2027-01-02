@@ -17,13 +17,26 @@ import React, { useMemo, useCallback, useEffect, type Node } from "react";
 import { hot } from "react-hot-loader/root";
 import styled from "styled-components";
 
+import { ImageTransformTree } from "./cameraProjection";
 import { parseColorCorrectionMatrix, RAW_IMAGE_COLOR_CORRECTION_METADATA } from "./colorCorrection";
 import ImageCanvas from "./ImageCanvas";
 import imageCanvasStyles from "./ImageCanvas.module.scss";
+import {
+  comparisonAvailable,
+  cursorPublishDatatype,
+  cursorPublishMessage,
+  isSingleChannelEncoding,
+  mergeImageConfig,
+  topicForDataSource,
+  type ImagePanelConfig,
+} from "./imageConfig";
 import { isCameraInfoDatatype, isImageDatatype } from "./imageDatatypes";
+import ImageSettings from "./ImageSettings";
+import { getImageSynchronizingReducers, stampFromPipelineMessage } from "./imageSync";
 import helpContent from "./index.help.md";
 import style from "./index.module.scss";
 import { normalizeCameraInfo, normalizeImageMessage } from "./normalizeImage";
+import { build3dDrawCommands } from "./project3d";
 import { getCameraInfoTopic, getCameraNamespace, getRelatedMarkerTopics, getMarkerOptions, groupTopics } from "./util";
 import Autocomplete from "webviz-core/src/components/Autocomplete";
 import ChildToggle from "webviz-core/src/components/ChildToggle";
@@ -37,22 +50,24 @@ import { Item, SubMenu } from "webviz-core/src/components/Menu";
 import { useMessagePipeline } from "webviz-core/src/components/MessagePipeline";
 import Panel from "webviz-core/src/components/Panel";
 import PanelToolbar from "webviz-core/src/components/PanelToolbar";
+import Publisher from "webviz-core/src/components/Publisher";
 import filterMap from "webviz-core/src/filterMap";
 import { getGlobalHooks } from "webviz-core/src/loadWebviz";
 import * as PanelAPI from "webviz-core/src/PanelAPI";
 import IconTextMenu from "webviz-core/src/panels/ImageView/IconTextMenu";
+import { isTransformTopic } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
+import { PlayerCapabilities } from "webviz-core/src/players/types";
 import type { Message, TypedMessage } from "webviz-core/src/players/types";
 import inScreenshotTests from "webviz-core/src/stories/inScreenshotTests";
 import colors from "webviz-core/src/styles/colors.module.scss";
 import type { CameraInfo } from "webviz-core/src/types/Messages";
 import type { SaveConfig } from "webviz-core/src/types/panels";
-import { deepParse, maybeGetBobjectHeaderStamp } from "webviz-core/src/util/binaryObjects";
+import { deepParse, isBobject } from "webviz-core/src/util/binaryObjects";
 import { WEBVIZ_ICON_MSGS$WEBVIZ_2D_ICON_ARRAY } from "webviz-core/src/util/globalConstants";
 import { useShallowMemo, useDeepMemo } from "webviz-core/src/util/hooks";
 import naturalSort from "webviz-core/src/util/naturalSort";
 import { getTopicsByTopicName } from "webviz-core/src/util/selectors";
 import { colors as sharedColors } from "webviz-core/src/util/sharedStyleConstants";
-import { getSynchronizingReducers } from "webviz-core/src/util/synchronizeMessages";
 import { formatTimeRaw } from "webviz-core/src/util/time";
 import toggle from "webviz-core/src/util/toggle";
 
@@ -76,14 +91,8 @@ const DEFAULT_PANEL_HOOKS = { imageMarkerDatatypes: [] };
 
 // const IMAGE_ICON_MARKER_DATATYPES = [WEBVIZ_ICON_MSGS$WEBVIZ_2D_ICON_ARRAY];
 export type Config = {|
-  ...DefaultConfig,
+  ...ImagePanelConfig,
   panelHooks?: ImageViewPanelHooks,
-  transformMarkers: boolean,
-  rectify: boolean,
-  cameraInfoTopic: string,
-  mode: "fit" | "fill" | "other" | null,
-  zoomPercentage: ?number,
-  offset: ?(number[]),
   saveStoryConfig?: () => void,
 |};
 
@@ -168,7 +177,7 @@ function renderEmptyState(
         </ul>
         {shouldSynchronize && (
           <>
-            <p>Synchronization is enabled, so all messages with `header.stamp`s must match exactly.</p>
+            <p>Synchronization is enabled, so all messages with matching timestamps must match exactly.</p>
             <ul>
               {Object.keys(messagesByTopic).map((topic) => (
                 <li key={topic}>
@@ -176,8 +185,7 @@ function renderEmptyState(
                   {messagesByTopic[topic] && messagesByTopic[topic].length
                     ? messagesByTopic[topic]
                         .map(({ message }) => {
-                          const stamp = maybeGetBobjectHeaderStamp(message);
-                          // In some cases, a user may have subscribed to a topic that does not include a header stamp.
+                          const stamp = stampFromPipelineMessage(message);
                           return stamp ? formatTimeRaw(stamp) : "[ unknown ]";
                         })
                         .join(", ")
@@ -209,20 +217,30 @@ const AddTopic = ({ onSelectTopic, topics }: { onSelectTopic: (string) => void, 
 const NO_CUSTOM_OPTIONS = [];
 
 function ImageView(props: Props) {
-  const { config, saveConfig } = props;
+  const { saveConfig } = props;
+  const config = mergeImageConfig(props.config);
   const {
     scale,
     synchronize,
-    cameraTopic,
     enabledMarkerTopics,
-    panelHooks,
     transformMarkers,
     rectify,
     cameraInfoTopic: configuredCameraInfoTopic,
     customMarkerTopicOptions = NO_CUSTOM_OPTIONS,
     iconTextTemplate,
   } = config;
-  const { topics, fileMetadata } = PanelAPI.useDataSourceInfo();
+  const panelHooks = props.config.panelHooks;
+  const { topics, fileMetadata, capabilities } = PanelAPI.useDataSourceInfo();
+  const comparison = comparisonAvailable(topics);
+  const cameraTopic = topicForDataSource(config.cameraTopic, config.dataSource, comparison);
+  const canPublish = capabilities.includes(PlayerCapabilities.advertise);
+  const publishDatatype = cursorPublishDatatype(topics);
+  const currentTime = useMessagePipeline(
+    useCallback((messagePipeline) => messagePipeline.playerState.activeData?.currentTime, [])
+  );
+  const clickPublisher = React.useRef(null);
+  const hoverPublisher = React.useRef(null);
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
   // For looking up datatype by topic name.
   const topicsKeyByTopicName = useMemo(() => keyBy(topics, "name"), [topics]);
   const isDemoMode = useExperimentalFeature("demoMode");
@@ -348,7 +366,13 @@ function ImageView(props: Props) {
     );
   }, [cameraTopic, imageTopicsByNamespace, onChangeCameraTopic]);
 
-  const cameraInfoTopic = configuredCameraInfoTopic || getCameraInfoTopic(cameraTopic, topics);
+  const resolveTopic = useCallback(
+    (topicName: string) => topicForDataSource(topicName, config.dataSource, comparison),
+    [comparison, config.dataSource]
+  );
+  const cameraInfoTopic = resolveTopic(
+    configuredCameraInfoTopic || getCameraInfoTopic(config.cameraTopic, topics) || ""
+  );
   const rawCameraInfo: ?CameraInfo = PanelAPI.useMessageReducer({
     topics: cameraInfoTopic ? [cameraInfoTopic] : [],
     restore: useCallback((value) => value, []),
@@ -362,14 +386,28 @@ function ImageView(props: Props) {
     [fileMetadata, cameraTopic]
   );
 
-  const shouldSynchronize = synchronize && enabledMarkerTopics.length > 0;
-  const imageAndMarkerTopics = useDeepMemo([{ topic: cameraTopic, imageScale: scale }, ...enabledMarkerTopics]);
+  const resolvedMarkerTopics = enabledMarkerTopics.map(resolveTopic);
+  const overlayTopics = config.overlays
+    .filter((overlay) => overlay.visible && overlay.topic)
+    .map((overlay) => resolveTopic(overlay.topic));
+  const synced3dTopics = config.enabled3dTopics.filter((topic) => config.topicSync[topic]).map(resolveTopic);
+  const extraSyncTopics = [
+    ...overlayTopics,
+    ...(synchronize && config.syncCalibration && cameraInfoTopic ? [cameraInfoTopic] : []),
+    ...synced3dTopics,
+  ];
+  const shouldSynchronize = synchronize && (resolvedMarkerTopics.length > 0 || extraSyncTopics.length > 0);
+  const imageAndMarkerTopics = useDeepMemo([
+    { topic: cameraTopic, imageScale: scale },
+    ...resolvedMarkerTopics,
+    ...extraSyncTopics,
+  ]);
 
   const { messagesByTopic: pendingSynchronizedMessages, synchronizedMessages } = PanelAPI.useMessageReducer({
     topics: imageAndMarkerTopics,
     ...useMemo(
       () =>
-        getSynchronizingReducers(
+        getImageSynchronizingReducers(
           imageAndMarkerTopics.map((request) => (typeof request === "string" ? request : request.topic))
         ),
       [imageAndMarkerTopics]
@@ -401,19 +439,130 @@ function ImageView(props: Props) {
   }, [bobjectFrame]);
 
   const { iconMarkersToRender, nonIconMarkersToRender } = useMemo(() => {
-    const combinedMarkers: Message[] = filterMap(enabledMarkerTopics, (topic) => parsedFrame?.[topic]);
+    const combinedMarkers: Message[] = filterMap(resolvedMarkerTopics, (topic) => parsedFrame?.[topic]);
     const [iconMarkers, nonIconMarkers] = partition(combinedMarkers, ({ topic }) => {
-      return topicsKeyByTopicName[topic].datatype === WEBVIZ_ICON_MSGS$WEBVIZ_2D_ICON_ARRAY;
+      return (
+        topicsKeyByTopicName[topic] && topicsKeyByTopicName[topic].datatype === WEBVIZ_ICON_MSGS$WEBVIZ_2D_ICON_ARRAY
+      );
     });
     return { iconMarkersToRender: iconMarkers, nonIconMarkersToRender: nonIconMarkers };
-  }, [enabledMarkerTopics, parsedFrame, topicsKeyByTopicName]);
+  }, [resolvedMarkerTopics, parsedFrame, topicsKeyByTopicName]);
+
+  const extraTopics = useDeepMemo(
+    uniq([
+      ...overlayTopics,
+      ...config.enabled3dTopics.map(resolveTopic),
+      ...(config.enabledTransformTopics.length
+        ? config.enabledTransformTopics.map(resolveTopic)
+        : topics.filter((topic) => isTransformTopic(topic)).map((topic) => topic.name)),
+      ...config.customLayers
+        .map((layer) => layer.topic)
+        .filter(Boolean)
+        .map(resolveTopic),
+    ])
+  );
+  const extraMessages = PanelAPI.useMessagesByTopic({ topics: extraTopics, historySize: 1 });
+  const parsedExtra = useMemo(() => {
+    const ret = {};
+    Object.keys(extraMessages).forEach((topic) => {
+      const latest = extraMessages[topic] && extraMessages[topic][extraMessages[topic].length - 1];
+      if (latest) {
+        ret[topic] = {
+          ...latest,
+          message: isBobject(latest.message) ? deepParse(latest.message) : latest.message,
+        };
+      }
+    });
+    return ret;
+  }, [extraMessages]);
+
+  const drawCommands = useMemo(() => {
+    if (!rectify || !cameraInfo) {
+      return [];
+    }
+    const imageFrame =
+      (parsedFrame &&
+        parsedFrame[cameraTopic] &&
+        normalizeImageMessage(parsedFrame[cameraTopic].message).header.frame_id) ||
+      cameraInfo.header?.frame_id ||
+      "";
+    const tree = new ImageTransformTree();
+    extraTopics.forEach((topic) => {
+      const item = parsedExtra[topic] || parsedFrame?.[topic];
+      if (item && topicsKeyByTopicName[topic] && isTransformTopic(topicsKeyByTopicName[topic])) {
+        tree.addMessages([
+          { message: item.message, datatype: topicsKeyByTopicName[topic].datatype, receiveTime: item.receiveTime },
+        ]);
+      }
+    });
+    const messages3d = config.enabled3dTopics
+      .map(resolveTopic)
+      .map((topic) => {
+        const item = parsedExtra[topic] || parsedFrame?.[topic];
+        const datatype = topicsKeyByTopicName[topic] && topicsKeyByTopicName[topic].datatype;
+        return item && datatype ? { topic, datatype, message: item.message } : null;
+      })
+      .filter(Boolean);
+    const customLayers = config.customLayers.map((layer) => {
+      if (layer.type === "urdf" && !layer.xml && layer.topic) {
+        const item = parsedExtra[resolveTopic(layer.topic)];
+        return { ...layer, xml: item && item.message ? String(item.message.data || "") : "" };
+      }
+      return layer;
+    });
+    return build3dDrawCommands({
+      messages: messages3d,
+      transforms: tree,
+      cameraInfo,
+      cameraFrame: imageFrame,
+      rectify: true,
+      near: config.near,
+      far: config.far,
+      labelScale: config.labelScale,
+      showTransforms: config.showTransforms,
+      transformLabelScale: config.transformLabelScale,
+      customLayers,
+      meshUpAxis: config.meshUpAxis,
+    });
+  }, [
+    rectify,
+    cameraInfo,
+    parsedFrame,
+    cameraTopic,
+    extraTopics,
+    config.enabled3dTopics,
+    config.customLayers,
+    config.near,
+    config.far,
+    config.labelScale,
+    config.showTransforms,
+    config.transformLabelScale,
+    config.meshUpAxis,
+    resolveTopic,
+    parsedExtra,
+    topicsKeyByTopicName,
+  ]);
+
+  const overlayRenderItems = useMemo(() => {
+    return config.overlays
+      .filter((overlay) => overlay.visible && overlay.topic)
+      .map((overlay) => {
+        const topic = resolveTopic(overlay.topic);
+        const item = parsedFrame?.[topic] || parsedExtra[topic];
+        const datatype = (topicsKeyByTopicName[topic] && topicsKeyByTopicName[topic].datatype) || overlay.schema;
+        return item
+          ? { topic, datatype, message: item.message, settings: overlay }
+          : { topic, datatype, message: null, settings: overlay };
+      });
+  }, [config.overlays, resolveTopic, parsedFrame, parsedExtra, topicsKeyByTopicName]);
 
   // Timestamps are displayed for informational purposes in the markers menu
   const renderedMarkerTimestamps = useMemo(() => {
     const stamps = {};
     for (const { topic, message } of nonIconMarkersToRender) {
       // In some cases, a user may have subscribed to a topic that does not include a header stamp.
-      stamps[topic] = message?.header?.stamp ? formatTimeRaw(message.header.stamp) : "[ not available ]";
+      const stamp = stampFromPipelineMessage(message);
+      stamps[topic] = stamp ? formatTimeRaw(stamp) : "[ not available ]";
     }
     return stamps;
   }, [nonIconMarkersToRender]);
@@ -582,12 +731,24 @@ function ImageView(props: Props) {
     return (
       <PanelToolbar floating helpContent={helpContent} menuContent={menuContent}>
         <div className={style.controls}>
+          {comparison ? (
+            <select
+              data-test="image-data-source"
+              value={config.dataSource}
+              onChange={(event) => saveConfig({ dataSource: event.target.value === "B" ? "B" : "A" })}>
+              <option value="A">Slot A</option>
+              <option value="B">Slot B</option>
+            </select>
+          ) : null}
           {imageTopicDropdown}
           {markerDropdown}
+          <button data-test="image-settings-toggle" onClick={() => setSettingsOpen((open) => !open)}>
+            Settings
+          </button>
         </div>
       </PanelToolbar>
     );
-  }, [imageTopicDropdown, markerDropdown, menuContent]);
+  }, [comparison, config.dataSource, imageTopicDropdown, markerDropdown, menuContent, saveConfig]);
 
   const renderBottomBar = () => {
     return (
@@ -629,35 +790,117 @@ function ImageView(props: Props) {
     );
   };
 
+  const renderOptions = useMemo(
+    () => ({
+      rectify: !!rectify && !!cameraInfo,
+      colorCorrectionMatrix,
+      decoderKey: cameraTopic,
+      colorMode: config.colorMode,
+      colorMap: config.colorMap,
+      gradientStart: config.gradientStart,
+      gradientEnd: config.gradientEnd,
+      valueMin: config.valueMin,
+      valueMax: config.valueMax,
+      flipHorizontal: config.flipHorizontal,
+      flipVertical: config.flipVertical,
+      rotation: config.rotation,
+      overlays: overlayRenderItems,
+      drawCommands,
+      backgroundColor: config.backgroundColor,
+      renderStats: config.renderStats,
+    }),
+    [
+      rectify,
+      cameraInfo,
+      colorCorrectionMatrix,
+      cameraTopic,
+      config.colorMode,
+      config.colorMap,
+      config.gradientStart,
+      config.gradientEnd,
+      config.valueMin,
+      config.valueMax,
+      config.flipHorizontal,
+      config.flipVertical,
+      config.rotation,
+      overlayRenderItems,
+      drawCommands,
+      config.backgroundColor,
+      config.renderStats,
+    ]
+  );
+
   const showEmptyState = !imageMessage || (shouldSynchronize && !parsedFrame);
+  const currentEncoding =
+    imageMessageToRender && imageMessageToRender.message
+      ? normalizeImageMessage(imageMessageToRender.message).encoding
+      : "";
+  const locationTopics = topics.filter(
+    (topic) =>
+      topic.datatype === "sensor_msgs/NavSatFix" ||
+      topic.datatype === "sensor_msgs/msg/NavSatFix" ||
+      topic.datatype === "foxglove.LocationFix" ||
+      topic.datatype === "foxglove_msgs/LocationFix"
+  );
+
+  const publishPixel = useCallback((kind: "click" | "hover", x: number, y: number) => {
+    if (!canPublish || !config.publishEnabled) {
+      return;
+    }
+    const publisher = kind === "click" ? clickPublisher.current : hoverPublisher.current;
+    if (!publisher) {
+      return;
+    }
+    publisher.publish(
+      cursorPublishMessage(publishDatatype, x, y, cameraInfo?.header?.frame_id || "", currentTime || null)
+    );
+  }, [canPublish, config.publishEnabled, cameraInfo, publishDatatype, currentTime]);
 
   return (
     <Flex col clip>
+      {canPublish && config.publishEnabled && config.clickTopic ? (
+        <Publisher ref={clickPublisher} name="Image" topic={config.clickTopic} datatype={publishDatatype} />
+      ) : null}
+      {canPublish && config.publishEnabled && config.hoverTopic ? (
+        <Publisher ref={hoverPublisher} name="Image" topic={config.hoverTopic} datatype={publishDatatype} />
+      ) : null}
       {toolbar}
-      {/* If rendered, EmptyState will hide the always-present ImageCanvas */}
-      {showEmptyState &&
-        renderEmptyState(cameraTopic, enabledMarkerTopics, shouldSynchronize, pendingSynchronizedMessages)}
-      {/* Always render the ImageCanvas because it's expensive to unmount and start up. */}
-      {imageMessageToRender && (
-        <ImageCanvas
-          topic={cameraTopicFullObject}
-          image={imageMessageToRender}
-          rawMarkerData={{
-            ...rawMarkerData,
-            cameraInfo: cameraInfo || rawMarkerData.cameraInfo,
-          }}
-          iconMarkers={iconMarkersToRender}
-          config={config}
-          saveConfig={saveConfig}
-          onStartRenderImage={onStartRenderImage}
-          renderOptions={{
-            rectify: !!rectify && !!cameraInfo,
-            colorCorrectionMatrix,
-            decoderKey: cameraTopic,
-          }}
-        />
-      )}
-      {!showEmptyState && !isDemoMode && renderBottomBar()}
+      <Flex row clip style={{ flex: "1 1 auto", minHeight: 0 }}>
+        <Flex col clip style={{ flex: "1 1 auto", minWidth: 0, position: "relative" }}>
+          {showEmptyState &&
+            renderEmptyState(cameraTopic, enabledMarkerTopics, shouldSynchronize, pendingSynchronizedMessages)}
+          {imageMessageToRender && (
+            <ImageCanvas
+              topic={cameraTopicFullObject}
+              image={imageMessageToRender}
+              rawMarkerData={{
+                ...rawMarkerData,
+                cameraInfo: cameraInfo || rawMarkerData.cameraInfo,
+              }}
+              iconMarkers={iconMarkersToRender}
+              inspectableMessages={nonIconMarkersToRender}
+              config={config}
+              saveConfig={saveConfig}
+              onStartRenderImage={onStartRenderImage}
+              onPublishPixel={publishPixel}
+              renderOptions={renderOptions}
+            />
+          )}
+          {!showEmptyState && !isDemoMode && renderBottomBar()}
+        </Flex>
+        {settingsOpen ? (
+          <ImageSettings
+            config={config}
+            topics={topics}
+            cameraInfoTopics={cameraInfoTopics}
+            imageEncoding={currentEncoding}
+            singleChannel={isSingleChannelEncoding(currentEncoding)}
+            canPublish={canPublish}
+            locationTopics={locationTopics}
+            saveConfig={saveConfig}
+          />
+        ) : null}
+      </Flex>
     </Flex>
   );
 }
@@ -667,6 +910,8 @@ ImageView.defaultConfig = getGlobalHooks().perPanelHooks().ImageView.defaultConf
 ImageView.shortcuts = [
   { description: "Zoom in", keys: ["="] },
   { description: "Zoom out", keys: ["-"] },
+  { description: "Reset zoom and pan", keys: ["1"] },
+  { description: "Show or hide the object inspector", keys: ["i"] },
   { description: "Zoom to percentage (10% - 100%)", keys: ["⌘", "1|2|...|9|0"] },
 ];
 export default hot(Panel<Config>(ImageView));

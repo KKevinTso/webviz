@@ -6,8 +6,8 @@
 //  found in the LICENSE file in the root directory of this source tree.
 //  You may not use this file except in compliance with the License.
 
-import { renderImage, type RenderOptions } from "./renderImage";
-import { type Dimensions, type RawMarkerData, type OffscreenCanvas } from "./util";
+import { renderImage, type RenderOptions, type RenderResult } from "./renderImage";
+import { type RawMarkerData, type OffscreenCanvas } from "./util";
 import type { Message } from "webviz-core/src/players/types";
 import Rpc from "webviz-core/src/util/Rpc";
 
@@ -36,7 +36,7 @@ export default class ImageCanvasRenderer {
         imageMessageDatatype: ?string,
         rawMarkerData: RawMarkerData,
         options?: RenderOptions,
-      }): Promise<?Dimensions> => {
+      }): Promise<?RenderResult> => {
         const canvas = this._idToCanvas[id];
         return renderImage({ canvas, imageMessage, imageMessageDatatype, rawMarkerData, options });
       }

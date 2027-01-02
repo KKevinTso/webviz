@@ -32,6 +32,7 @@ import {
   decodeRCCG12,
   copyPackedRows,
 } from "./decodings";
+import { defaultValueMax, isSingleChannelEncoding, type ImageOverlayConfig } from "./imageConfig";
 import {
   isCompressedImageDatatype,
   isCompressedVideoDatatype,
@@ -39,7 +40,11 @@ import {
   isVideoFormat,
   mimeTypeForCompressedFormat,
 } from "./imageDatatypes";
+import { applyOrientationToImageData, overlayMatchError } from "./imageGeometry";
 import { normalizeImageMessage } from "./normalizeImage";
+import { compositeOverlay } from "./overlayComposite";
+import { paintDrawCommands, type DrawCommand } from "./project3d";
+import { applyWhiteTransparent, colorizeSingleChannel, decodeSingleChannelValues } from "./singleChannel";
 import { undistortImageData } from "./undistort";
 import { buildMarkerData, type Dimensions, type RawMarkerData, type OffscreenCanvas } from "./util";
 import type { Message } from "webviz-core/src/players/types";
@@ -49,10 +54,44 @@ import sendNotification from "webviz-core/src/util/sendNotification";
 let hasLoggedCameraModelError: boolean = false;
 const videoDecoders: Map<string, VideoFrameDecoder> = new Map();
 
+export type OverlayRenderItem = {|
+  topic: string,
+  datatype: string,
+  message: any,
+  settings: ImageOverlayConfig,
+|};
+
 export type RenderOptions = {|
   rectify?: boolean,
   colorCorrectionMatrix?: number[],
   decoderKey?: string,
+  colorMode?: string,
+  colorMap?: string,
+  gradientStart?: string,
+  gradientEnd?: string,
+  valueMin?: ?number,
+  valueMax?: ?number,
+  flipHorizontal?: boolean,
+  flipVertical?: boolean,
+  rotation?: number,
+  overlays?: OverlayRenderItem[],
+  drawCommands?: DrawCommand[],
+  backgroundColor?: string,
+  renderStats?: boolean,
+  renderMs?: number,
+  syncedPixel?: ?{| x: number, y: number |},
+  hoverPixel?: ?{| x: number, y: number |},
+|};
+
+export type RenderResult = {|
+  width: number,
+  height: number,
+  sourceWidth: number,
+  sourceHeight: number,
+  frameId: string,
+  encoding: string,
+  overlayErrors: string[],
+  channelValues: ?Float32Array,
 |};
 
 export type DecodedImage = {|
@@ -60,7 +99,60 @@ export type DecodedImage = {|
   imageData: ?ImageData,
   width: number,
   height: number,
+  frameId: string,
+  encoding: string,
+  channelValues: ?Float32Array,
 |};
+
+async function decodeAndPrepare(
+  imageMessage: Message,
+  datatype: string,
+  options: ?RenderOptions,
+  cameraInfo: any
+): Promise<{| imageData: ImageData, frameId: string, encoding: string, channelValues: ?Float32Array |}> {
+  const decoded = await decodeMessageToImage(imageMessage, datatype, options);
+  let imageData = decoded.imageData;
+  if (!imageData) {
+    imageData = await bitmapToImageData(decoded.bitmap);
+  }
+  if (decoded.channelValues && isSingleChannelEncoding(decoded.encoding)) {
+    const valueMin = options?.valueMin == null ? 0 : options.valueMin;
+    const valueMax = options?.valueMax == null ? defaultValueMax(decoded.encoding) : options.valueMax;
+    imageData = colorizeSingleChannel(
+      {
+        values: decoded.channelValues,
+        width: decoded.width,
+        height: decoded.height,
+        encoding: decoded.encoding,
+      },
+      {
+        colorMode: options?.colorMode,
+        colorMap: options?.colorMap,
+        gradientStart: options?.gradientStart,
+        gradientEnd: options?.gradientEnd,
+        valueMin,
+        valueMax,
+      }
+    );
+  }
+  if (options?.rectify && cameraInfo) {
+    try {
+      const cameraModel = new CameraModel(cameraInfo);
+      if (cameraModel.isCalibrated()) {
+        imageData = undistortImageData(imageData, cameraModel);
+      }
+    } catch (error) {
+      sendNotification("Failed to undistort image from CameraInfo", error.message || String(error), "user", "warn");
+    }
+  }
+  decoded.bitmap.close();
+  return {
+    imageData,
+    frameId: decoded.frameId,
+    encoding: decoded.encoding,
+    channelValues: decoded.channelValues,
+  };
+}
 
 export async function renderImage({
   canvas,
@@ -74,7 +166,7 @@ export async function renderImage({
   imageMessageDatatype: ?string,
   rawMarkerData: RawMarkerData,
   options?: RenderOptions,
-}): Promise<?Dimensions> {
+}): Promise<?RenderResult> {
   if (!canvas) {
     return null;
   }
@@ -93,29 +185,69 @@ export async function renderImage({
   }
 
   try {
-    const decoded = await decodeMessageToImage(imageMessage, imageMessageDatatype, options);
-    let imageData = decoded.imageData;
+    const started = Date.now();
     const cameraInfo = rawMarkerData.cameraInfo;
-    if (options?.rectify && cameraInfo) {
+    const prepared = await decodeAndPrepare(imageMessage, imageMessageDatatype, options, cameraInfo);
+    let imageData = prepared.imageData;
+    const overlayErrors = [];
+    const overlays = (options && options.overlays) || [];
+    for (const overlay of overlays) {
+      if (!overlay.settings.visible || !overlay.message) {
+        continue;
+      }
       try {
-        const cameraModel = new CameraModel(cameraInfo);
-        if (cameraModel.isCalibrated()) {
-          if (!imageData) {
-            imageData = await bitmapToImageData(decoded.bitmap);
-          }
-          imageData = undistortImageData(imageData, cameraModel);
+        const overlayPrepared = await decodeAndPrepare(
+          { message: overlay.message, topic: overlay.topic, receiveTime: imageMessage.receiveTime },
+          overlay.datatype,
+          {
+            ...options,
+            decoderKey: `${options?.decoderKey || "overlay"}:${overlay.topic}`,
+            overlays: [],
+          },
+          cameraInfo
+        );
+        let overlayData = overlayPrepared.imageData;
+        if (overlay.settings.pixelAlpha === "white-transparent" && isSingleChannelEncoding(overlayPrepared.encoding)) {
+          overlayData = new ImageData(new Uint8ClampedArray(overlayData.data), overlayData.width, overlayData.height);
+          applyWhiteTransparent(overlayData);
         }
+        overlayData = applyOrientationToImageData(overlayData, overlay.settings);
+        const mismatch = overlayMatchError({
+          overlayFrame: overlayPrepared.frameId,
+          baseFrame: prepared.frameId,
+          overlayWidth: overlayPrepared.imageData.width,
+          overlayHeight: overlayPrepared.imageData.height,
+          baseWidth: imageData.width,
+          baseHeight: imageData.height,
+          rotation: overlay.settings.rotation || 0,
+        });
+        if (mismatch) {
+          overlayErrors.push(`${overlay.topic}: ${mismatch}`);
+          continue;
+        }
+        imageData = compositeOverlay(imageData, overlayData, overlay.settings);
       } catch (error) {
-        sendNotification("Failed to undistort image from CameraInfo", error.message || String(error), "user", "warn");
+        overlayErrors.push(`${overlay.topic}: ${error && error.message ? error.message : String(error)}`);
       }
     }
-    const bitmap = imageData ? await self.createImageBitmap(imageData) : decoded.bitmap;
-    const dimensions = paintBitmap(canvas, bitmap, markerData, options);
-    if (bitmap !== decoded.bitmap) {
-      bitmap.close();
-    }
-    decoded.bitmap.close();
-    return dimensions;
+    const sourceWidth = imageData.width;
+    const sourceHeight = imageData.height;
+    const bitmap = await self.createImageBitmap(imageData);
+    const painted = paintBitmap(canvas, bitmap, markerData, {
+      ...options,
+      renderMs: Date.now() - started,
+    });
+    bitmap.close();
+    return {
+      width: painted ? painted.width : sourceWidth,
+      height: painted ? painted.height : sourceHeight,
+      sourceWidth,
+      sourceHeight,
+      frameId: prepared.frameId,
+      encoding: prepared.encoding,
+      overlayErrors,
+      channelValues: prepared.channelValues,
+    };
   } catch (error) {
     clearCanvas(canvas);
     throw error;
@@ -283,7 +415,15 @@ export async function decodeMessageToImage(
       throw new Error(decoder.lastError || "Video frame is not available yet");
     }
     const bitmap = await self.createImageBitmap(frame);
-    return { bitmap, imageData: null, width: bitmap.width, height: bitmap.height };
+    return {
+      bitmap,
+      imageData: null,
+      width: bitmap.width,
+      height: bitmap.height,
+      frameId: normalized.header.frame_id,
+      encoding: format || "",
+      channelValues: null,
+    };
   }
 
   if ((isRawImageDatatype(datatype) || datatype === "sensor_msgs/Image") && normalized.encoding) {
@@ -296,8 +436,23 @@ export async function decodeMessageToImage(
       normalized.is_bigendian,
       options?.colorCorrectionMatrix || DEFAULT_RCCG_MATRIX
     );
+    const channel = decodeSingleChannelValues(
+      rawData,
+      normalized.width,
+      normalized.height,
+      normalized.encoding,
+      normalized.is_bigendian
+    );
     const bitmap = await self.createImageBitmap(imageData);
-    return { bitmap, imageData, width: imageData.width, height: imageData.height };
+    return {
+      bitmap,
+      imageData,
+      width: imageData.width,
+      height: imageData.height,
+      frameId: normalized.header.frame_id,
+      encoding: normalized.encoding,
+      channelValues: channel ? channel.values : null,
+    };
   }
 
   if (isCompressedImageDatatype(datatype) || isRawImageDatatype(datatype) || format) {
@@ -307,7 +462,15 @@ export async function decodeMessageToImage(
         : rawData;
     const blob = new Blob([notSharedData], { type: mimeTypeForCompressedFormat(format) });
     const bitmap = await self.createImageBitmap(blob);
-    return { bitmap, imageData: null, width: bitmap.width, height: bitmap.height };
+    return {
+      bitmap,
+      imageData: null,
+      width: bitmap.width,
+      height: bitmap.height,
+      frameId: normalized.header.frame_id,
+      encoding: format || "",
+      channelValues: null,
+    };
   }
 
   throw new Error(`Message type is not usable for rendering images.`);
@@ -319,6 +482,19 @@ function clearCanvas(canvas: ?HTMLCanvasElement) {
   }
 }
 
+function paintCrosshair(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x - 8, y);
+  ctx.lineTo(x + 8, y);
+  ctx.moveTo(x, y - 8);
+  ctx.lineTo(x, y + 8);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function paintBitmap(
   canvas: HTMLCanvasElement,
   bitmap: ImageBitmap,
@@ -327,15 +503,10 @@ function paintBitmap(
 ): ?Dimensions {
   let bitmapDimensions = { width: bitmap.width, height: bitmap.height };
   const ctx = canvas.getContext("2d");
-  if (!markerData) {
-    resizeCanvas(canvas, bitmap.width, bitmap.height);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(bitmap, 0, 0);
-    return bitmapDimensions;
-  }
-
-  const { markers, cameraModel } = markerData;
-  let { originalWidth, originalHeight } = markerData;
+  const markers = markerData ? markerData.markers : [];
+  const cameraModel = markerData ? markerData.cameraModel : null;
+  let originalWidth = markerData && markerData.originalWidth;
+  let originalHeight = markerData && markerData.originalHeight;
   if (originalWidth == null) {
     originalWidth = bitmap.width;
   }
@@ -345,6 +516,9 @@ function paintBitmap(
 
   bitmapDimensions = { width: originalWidth, height: originalHeight };
   resizeCanvas(canvas, originalWidth, originalHeight);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = (options && options.backgroundColor) || "#000000";
+  ctx.fillRect(0, 0, originalWidth, originalHeight);
   ctx.save();
   ctx.scale(originalWidth / bitmap.width, originalHeight / bitmap.height);
   ctx.drawImage(bitmap, 0, 0);
@@ -352,11 +526,40 @@ function paintBitmap(
   ctx.save();
   try {
     const annotationCamera = options?.rectify ? null : cameraModel;
-    paintMarkers(ctx, markers, annotationCamera);
+    if (markers && markers.length) {
+      paintMarkers(ctx, markers, annotationCamera);
+    }
+    if (options && options.drawCommands) {
+      paintDrawCommands(ctx, options.drawCommands);
+    }
+    if (options && options.syncedPixel) {
+      paintCrosshair(ctx, options.syncedPixel.x, options.syncedPixel.y, "#00e5ff");
+    }
+    if (options && options.hoverPixel) {
+      paintCrosshair(ctx, options.hoverPixel.x, options.hoverPixel.y, "#ffe066");
+    }
+    if (options && options.renderStats) {
+      ctx.fillStyle = "rgba(0,0,0,0.65)";
+      ctx.fillRect(4, 4, 132, 18);
+      ctx.fillStyle = "#fff";
+      ctx.font = "12px sans-serif";
+      ctx.fillText(`render ${options.renderMs || 0} ms`, 8, 17);
+    }
   } catch (err) {
     console.warn("error painting markers:", err);
   } finally {
     ctx.restore();
+  }
+  const rotation = (options && options.rotation) || 0;
+  const flipHorizontal = !!(options && options.flipHorizontal);
+  const flipVertical = !!(options && options.flipVertical);
+  if (rotation || flipHorizontal || flipVertical) {
+    const source = ctx.getImageData(0, 0, originalWidth, originalHeight);
+    const oriented = applyOrientationToImageData(source, { rotation, flipHorizontal, flipVertical });
+    resizeCanvas(canvas, oriented.width, oriented.height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.putImageData(oriented, 0, 0);
+    return { width: oriented.width, height: oriented.height };
   }
   return bitmapDimensions;
 }
