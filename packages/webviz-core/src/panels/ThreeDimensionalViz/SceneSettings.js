@@ -20,15 +20,43 @@ type Props = {|
   cameraState: any,
   canPublish: boolean,
   syncStatus: string,
+  transformReadout?: string,
   onChange: (any) => void,
   onCameraChange: (any) => void,
 |};
+
+function groupTopics(topics: Topic[], groupBy: string): Array<{| key: string, topics: Topic[] |}> {
+  if (groupBy === "schema") {
+    const groups = {};
+    topics.forEach((topic) => {
+      const key = topic.datatype || "unknown";
+      groups[key] = groups[key] || [];
+      groups[key].push(topic);
+    });
+    return Object.keys(groups)
+      .sort()
+      .map((key) => ({ key, topics: groups[key] }));
+  }
+  if (groupBy === "prefix") {
+    const groups = {};
+    topics.forEach((topic) => {
+      const parts = topic.name.split("/").filter(Boolean);
+      const key = parts.length > 1 ? `/${parts[0]}` : topic.name;
+      groups[key] = groups[key] || [];
+      groups[key].push(topic);
+    });
+    return Object.keys(groups)
+      .sort()
+      .map((key) => ({ key, topics: groups[key] }));
+  }
+  return [{ key: "", topics }];
+}
 
 const sectionStyle = { marginBottom: 10 };
 const labelStyle = { display: "block", margin: "4px 0" };
 
 function radiansToDegrees(value) {
-  return Math.round(((Number(value) || 0) * 180) / Math.PI * 100) / 100;
+  return Math.round((((Number(value) || 0) * 180) / Math.PI) * 100) / 100;
 }
 
 function degreesToRadians(value) {
@@ -44,9 +72,12 @@ export default function SceneSettings({
   cameraState,
   canPublish,
   syncStatus,
+  transformReadout,
   onChange,
   onCameraChange,
 }: Props) {
+  const [topicGroupBy, setTopicGroupBy] = React.useState("none");
+  const [collapsedGroups, setCollapsedGroups] = React.useState<{ [string]: boolean }>({});
   if (!open) {
     return null;
   }
@@ -334,10 +365,40 @@ export default function SceneSettings({
           <input
             data-test="3d-tf-line-color"
             type="color"
-            value={config.transformLineColor || "#ffffff"}
+            value={config.transformLineColor || "#ffff00"}
             onChange={(event) => onChange({ transformLineColor: event.target.value })}
           />
         </label>
+        {transformReadout ? <div data-test="3d-tf-readout">{transformReadout}</div> : null}
+        {config.editableTransformOffsets
+          ? frameIds.map((frameId) => {
+              const offset = (config.transformOffsets && config.transformOffsets[frameId]) || {
+                position: { x: 0, y: 0, z: 0 },
+              };
+              return (
+                <label key={frameId} style={labelStyle}>
+                  {frameId} offset x{" "}
+                  <input
+                    data-test={`3d-tf-offset-${frameId}`}
+                    type="number"
+                    step="0.1"
+                    value={offset.position && offset.position.x != null ? offset.position.x : 0}
+                    onChange={(event) => {
+                      const next = { ...(config.transformOffsets || {}) };
+                      next[frameId] = {
+                        position: {
+                          x: Number(event.target.value) || 0,
+                          y: (offset.position && offset.position.y) || 0,
+                          z: (offset.position && offset.position.z) || 0,
+                        },
+                      };
+                      onChange({ transformOffsets: next });
+                    }}
+                  />
+                </label>
+              );
+            })
+          : null}
       </div>
       <div style={sectionStyle} data-test="3d-settings-topics">
         <strong>Topics</strong>
@@ -345,47 +406,65 @@ export default function SceneSettings({
           Group by{" "}
           <select
             data-test="3d-topic-group"
-            value={config.topicGroupBy || "none"}
-            onChange={(event) => onChange({ topicGroupBy: event.target.value })}>
+            value={topicGroupBy}
+            onChange={(event) => {
+              setTopicGroupBy(event.target.value);
+              setCollapsedGroups({});
+            }}>
             <option value="none">None</option>
             <option value="prefix">Topic prefix</option>
             <option value="schema">Schema</option>
           </select>
         </label>
-        {topics.map((topic) => (
-          <div key={topic.name} style={labelStyle}>
-            <label>
-              <input
-                data-test={`3d-topic-visible-${topic.name}`}
-                type="checkbox"
-                checked={topicVisible(topic)}
-                onChange={(event) => {
-                  const visible = event.target.checked;
-                  const nextHidden = { ...hiddenTopics, [topic.name]: !visible };
-                  if (!isSceneBuilderDatatype(topic.datatype)) {
-                    onChange({ hiddenTopics: nextHidden });
-                    return;
-                  }
-                  const key = `t:${topic.name}`;
-                  const nextKeys = visible
-                    ? [...new Set([...checkedKeys, "name:Topics", key])]
-                    : checkedKeys.filter((item) => item !== key);
-                  onChange({ hiddenTopics: nextHidden, checkedKeys: nextKeys });
-                }}
-              />{" "}
-              {topic.name}
-            </label>{" "}
-            {config.syncTimestamps && (
-              <label>
-                <input
-                  data-test={`3d-topic-sync-${topic.name}`}
-                  type="checkbox"
-                  checked={!!topicSync[topic.name]}
-                  onChange={(event) => onChange({ topicSync: { ...topicSync, [topic.name]: event.target.checked } })}
-                />{" "}
-                Sync
-              </label>
-            )}
+        {groupTopics(topics, topicGroupBy).map((group) => (
+          <div key={group.key || "all"} data-test={group.key ? `3d-topic-group-${group.key}` : "3d-topic-group-all"}>
+            {group.key ? (
+              <button
+                type="button"
+                data-test={`3d-topic-group-label-${group.key}`}
+                onClick={() => setCollapsedGroups((current) => ({ ...current, [group.key]: !current[group.key] }))}
+                style={{ background: "transparent", color: "inherit", border: 0, padding: 0, cursor: "pointer" }}>
+                {collapsedGroups[group.key] ? "▸" : "▾"} {group.key} ({group.topics.length})
+              </button>
+            ) : null}
+            {(group.key && collapsedGroups[group.key] ? [] : group.topics).map((topic) => (
+              <div key={topic.name} style={labelStyle}>
+                <label>
+                  <input
+                    data-test={`3d-topic-visible-${topic.name}`}
+                    type="checkbox"
+                    checked={topicVisible(topic)}
+                    onChange={(event) => {
+                      const visible = event.target.checked;
+                      const nextHidden = { ...hiddenTopics, [topic.name]: !visible };
+                      if (!isSceneBuilderDatatype(topic.datatype)) {
+                        onChange({ hiddenTopics: nextHidden });
+                        return;
+                      }
+                      const key = `t:${topic.name}`;
+                      const nextKeys = visible
+                        ? [...new Set([...checkedKeys, "name:Topics", key])]
+                        : checkedKeys.filter((item) => item !== key);
+                      onChange({ hiddenTopics: nextHidden, checkedKeys: nextKeys });
+                    }}
+                  />{" "}
+                  {topic.name}
+                </label>{" "}
+                {config.syncTimestamps && (
+                  <label>
+                    <input
+                      data-test={`3d-topic-sync-${topic.name}`}
+                      type="checkbox"
+                      checked={!!topicSync[topic.name]}
+                      onChange={(event) =>
+                        onChange({ topicSync: { ...topicSync, [topic.name]: event.target.checked } })
+                      }
+                    />{" "}
+                    Sync
+                  </label>
+                )}
+              </div>
+            ))}
           </div>
         ))}
       </div>
@@ -439,6 +518,43 @@ export default function SceneSettings({
             value={config.publishThetaDeviation == null ? 0.26 : config.publishThetaDeviation}
             onChange={(event) => onChange({ publishThetaDeviation: Number(event.target.value) })}
           />
+        </label>
+      </div>
+      <div style={sectionStyle} data-test="3d-settings-image">
+        <strong>Image</strong>
+        <label style={labelStyle}>
+          Render mode{" "}
+          <select
+            data-test="3d-image-render-mode"
+            value={config.imageRenderMode || "default"}
+            onChange={(event) => onChange({ imageRenderMode: event.target.value })}>
+            <option value="default">Default</option>
+            <option value="plane">Plane projection</option>
+            <option value="depth">Depth map</option>
+          </select>
+        </label>
+        <label style={labelStyle}>
+          Distance{" "}
+          <input
+            data-test="3d-image-distance"
+            type="number"
+            value={config.imageDistance == null ? 2 : config.imageDistance}
+            onChange={(event) => onChange({ imageDistance: Number(event.target.value) || 2 })}
+          />
+        </label>
+        <label style={labelStyle}>
+          Projection frame{" "}
+          <select
+            data-test="3d-projection-frame"
+            value={config.projectionFrame || ""}
+            onChange={(event) => onChange({ projectionFrame: event.target.value })}>
+            <option value="">(none)</option>
+            {frameIds.map((id) => (
+              <option key={id} value={id}>
+                {id}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
       <div data-test="3d-maps-unavailable">

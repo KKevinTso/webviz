@@ -210,6 +210,7 @@ const createMemoizedDrawAtlasTexture = () =>
 
 const vert = `
   precision mediump float;
+  varying float vLogDepth;
 
   uniform mat4 projection, view, billboardRotation;
   uniform float fontSize;
@@ -308,6 +309,7 @@ const vert = `
 
     // Compute final vertex position
     gl_Position = computeVertexPosition(markerSpacePos);
+    vLogDepth = 1.0 + gl_Position.w;
 
     // Compute additions offsets for the char within the background char within the atlas
     vec2 charOffsetCoord = vec2(0.5) - ((backgroundDestSize - srcSize) / 2. + charOffset) / backgroundDestSize;
@@ -331,7 +333,11 @@ const vert = `
 
 const frag = `
   #extension GL_OES_standard_derivatives : enable
+  #extension GL_EXT_frag_depth : enable
   precision mediump float;
+  varying float vLogDepth;
+  uniform bool logDepthEnabled;
+  uniform float logDepthBufFC;
 
   uniform bool isHitmap;
   uniform bool scaleInvariant;
@@ -376,6 +382,7 @@ const frag = `
   }
 
   void main() {
+    if (logDepthEnabled) { gl_FragDepthEXT = log2(max(vLogDepth, 1.0001)) * logDepthBufFC * 0.5; }
     float dist = texture2D(atlas, vTextAtlasCoord).a;
     float charEdgeStep = getAntialisedStep(dist, cutoff); 
 
@@ -453,6 +460,8 @@ function makeTextCommand(alphabet?: string[]) {
         viewportWidth: regl.context("viewportWidth"),
         isPerspective: regl.context("isPerspective"),
         cameraFovY: regl.context("fovy"),
+        logDepthEnabled: regl.context("logDepthEnabled"),
+        logDepthBufFC: regl.context("logDepthBufFC"),
       },
       instances: regl.prop("instances"),
       count: 4,

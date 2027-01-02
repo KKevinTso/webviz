@@ -29,6 +29,17 @@ export const GRID_DATATYPES = new Set([
   "grid_map_msgs/msg/GridMap",
 ]);
 
+export const OCCUPANCY_DATATYPES = new Set(["nav_msgs/OccupancyGrid", "nav_msgs/msg/OccupancyGrid"]);
+export const OCCUPANCY_UPDATE_DATATYPES = new Set(["map_msgs/OccupancyGridUpdate", "map_msgs/msg/OccupancyGridUpdate"]);
+export const PATH_DATATYPES = new Set(["nav_msgs/Path", "nav_msgs/msg/Path"]);
+export const POSE_STAMPED_DATATYPES = new Set(["geometry_msgs/PoseStamped", "geometry_msgs/msg/PoseStamped"]);
+export const VELODYNE_DATATYPES = new Set(["velodyne_msgs/VelodyneScan", "velodyne_msgs/msg/VelodyneScan"]);
+export const VIDEO_DATATYPES = new Set([
+  "foxglove.CompressedVideo",
+  "foxglove_msgs/CompressedVideo",
+  "foxglove_msgs/msg/CompressedVideo",
+]);
+
 export const COMPRESSED_POINT_DATATYPES = new Set([
   "foxglove.CompressedPointCloud",
   "foxglove_msgs/CompressedPointCloud",
@@ -68,10 +79,7 @@ export const LOCATION_DATATYPES = new Set([
   "foxglove.LocationFix",
 ]);
 
-export const JOINT_STATE_DATATYPES = new Set([
-  "sensor_msgs/JointState",
-  "sensor_msgs/msg/JointState",
-]);
+export const JOINT_STATE_DATATYPES = new Set(["sensor_msgs/JointState", "sensor_msgs/msg/JointState"]);
 
 export const MARKER_DATATYPES = new Set([
   "visualization_msgs/Marker",
@@ -118,7 +126,13 @@ export function isFoxglove3dDatatype(datatype: ?string): boolean {
     IMAGE_DATATYPES.has(datatype) ||
     CAMERA_INFO_DATATYPES.has(datatype) ||
     LOCATION_DATATYPES.has(datatype) ||
-    JOINT_STATE_DATATYPES.has(datatype)
+    JOINT_STATE_DATATYPES.has(datatype) ||
+    OCCUPANCY_DATATYPES.has(datatype) ||
+    OCCUPANCY_UPDATE_DATATYPES.has(datatype) ||
+    PATH_DATATYPES.has(datatype) ||
+    POSE_STAMPED_DATATYPES.has(datatype) ||
+    VELODYNE_DATATYPES.has(datatype) ||
+    VIDEO_DATATYPES.has(datatype)
   );
 }
 
@@ -136,4 +150,10 @@ export const EXTRA_SUPPORTED_DATATYPES = [
   ...JOINT_STATE_DATATYPES,
   "geometry_msgs/PoseArray",
   "nav_msgs/Odometry",
+  ...OCCUPANCY_DATATYPES,
+  ...OCCUPANCY_UPDATE_DATATYPES,
+  ...PATH_DATATYPES,
+  ...POSE_STAMPED_DATATYPES,
+  ...VELODYNE_DATATYPES,
+  ...VIDEO_DATATYPES,
 ];

@@ -56,8 +56,11 @@ export class Transform {
 
   isChildOfTransform(rootId: string): boolean {
     rootId = stripLeadingSlash(rootId);
+    if (this.id === rootId) {
+      return true;
+    }
     if (!this.parent) {
-      return this.id === rootId;
+      return false;
     }
     return this.parent.isChildOfTransform(rootId);
   }
@@ -155,12 +158,25 @@ export default class Transforms {
   storage = new TfStore();
   empty = true;
   rawTransforms: $ReadOnlyArray<TransformElement>;
-  constructor(transformElements: $ReadOnlyArray<TransformElement>) {
+  constructor(
+    transformElements: $ReadOnlyArray<TransformElement>,
+    offsets?: { [string]: {| position?: Point, orientation?: Orientation |} }
+  ) {
     this.empty = transformElements.length === 0;
     this.rawTransforms = transformElements;
     transformElements.forEach(({ childFrame, parentFrame, pose: { position, orientation } }) => {
       const tf = this.storage.get(childFrame);
-      tf.set(position, orientation);
+      const offset = offsets && (offsets[childFrame] || offsets[`/${childFrame}`]);
+      const nextPosition =
+        offset && offset.position
+          ? {
+              x: position.x + (offset.position.x || 0),
+              y: position.y + (offset.position.y || 0),
+              z: position.z + (offset.position.z || 0),
+            }
+          : position;
+      const nextOrientation = offset && offset.orientation ? offset.orientation : orientation;
+      tf.set(nextPosition, nextOrientation);
       tf.parent = this.storage.get(parentFrame);
     });
   }

@@ -90,6 +90,15 @@ export default (regl: any) => {
         fovy(context, props) {
           return this.cameraState.fovy;
         },
+
+        logDepthEnabled(context, props) {
+          return !!props.logDepth;
+        },
+
+        logDepthBufFC(context, props) {
+          const far = props.far || 5000;
+          return 2 / (Math.log(far + 1) / Math.LN2);
+        },
       },
 
       // adds view and projection as uniforms to every command
@@ -98,6 +107,8 @@ export default (regl: any) => {
         view: regl.context("view"),
         billboardRotation: regl.context("billboardRotation"),
         projection: regl.context("projection"),
+        logDepthEnabled: regl.context("logDepthEnabled"),
+        logDepthBufFC: regl.context("logDepthBufFC"),
       },
     });
   };

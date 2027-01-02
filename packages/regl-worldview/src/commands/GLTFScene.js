@@ -79,6 +79,8 @@ const drawModel = (regl) => {
       "light.diffuseIntensity": 0.5,
       hitmapColor: regl.context("hitmapColor"),
       isHitmap: regl.context("isHitmap"),
+      logDepthEnabled: regl.context("logDepthEnabled"),
+      logDepthBufFC: regl.context("logDepthBufFC"),
     },
     attributes: {
       position: regl.prop("positions"),
@@ -94,6 +96,7 @@ const drawModel = (regl) => {
   varying vec3 vNormal;
   attribute vec2 texCoord;
   varying vec2 vTexCoord;
+  varying float vLogDepth;
 
   void main() {
     // using the projection matrix for normals breaks lighting for orthographic mode
@@ -101,10 +104,15 @@ const drawModel = (regl) => {
     vNormal = normalize((mv * vec4(normal, 0)).xyz);
     vTexCoord = texCoord;
     gl_Position = projection * mv * vec4(position, 1);
+    vLogDepth = 1.0 + gl_Position.w;
   }
   `,
     frag: `
+  #extension GL_EXT_frag_depth : enable
   precision mediump float;
+  varying float vLogDepth;
+  uniform bool logDepthEnabled;
+  uniform float logDepthBufFC;
   uniform bool isHitmap;
   uniform vec4 hitmapColor;
   uniform float globalAlpha;
@@ -123,6 +131,7 @@ const drawModel = (regl) => {
   uniform DirectionalLight light;
 
   void main() {
+    if (logDepthEnabled) { gl_FragDepthEXT = log2(max(vLogDepth, 1.0001)) * logDepthBufFC * 0.5; }
     vec4 baseColor = texture2D(baseColorTexture, vTexCoord) * baseColorFactor;
     float diffuse = light.diffuseIntensity * max(0.0, dot(vNormal, -light.direction));
     gl_FragColor = isHitmap ? hitmapColor : vec4((light.ambientIntensity + diffuse) * baseColor.rgb, baseColor.a * globalAlpha);

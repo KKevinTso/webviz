@@ -28,7 +28,11 @@ export function stampOf(message: any): ?{ sec: number, nsec: number } {
     return null;
   }
   const nested = (message.entities && message.entities[0]) || (message.markers && message.markers[0]) || null;
-  const stamp = message.header?.stamp || message.timestamp || message.stamp || (nested && (nested.timestamp || nested.header?.stamp));
+  const stamp =
+    message.header?.stamp ||
+    message.timestamp ||
+    message.stamp ||
+    (nested && (nested.timestamp || nested.header?.stamp));
   if (!stamp || stamp.sec == null) {
     return null;
   }
@@ -39,7 +43,9 @@ export function frameOf(message: any, fallback: string = ""): string {
   return (message && (message.header?.frame_id || message.frame_id)) || fallback;
 }
 
-export function poseOf(value: any): {|
+export function poseOf(
+  value: any
+): {|
   position: {| x: number, y: number, z: number |},
   orientation: {| x: number, y: number, z: number, w: number |},
 |} {
@@ -61,7 +67,10 @@ export function poseOf(value: any): {|
   };
 }
 
-export function colorOf(color: any, fallback: {| r: number, g: number, b: number, a: number |}): {|
+export function colorOf(
+  color: any,
+  fallback: {| r: number, g: number, b: number, a: number |}
+): {|
   r: number,
   g: number,
   b: number,
@@ -70,11 +79,11 @@ export function colorOf(color: any, fallback: {| r: number, g: number, b: number
   if (!color) {
     return fallback;
   }
-  const channel = (value: any, fallback: number) => {
+  const channel = (value: any, fallbackValue: number) => {
     if (value == null) {
-      return fallback;
+      return fallbackValue;
     }
-    const number = asNumber(value, fallback);
+    const number = asNumber(value, fallbackValue);
     return number > 1 ? number / 255 : number;
   };
   return {
@@ -105,6 +114,19 @@ export function bytesOf(data: any): Uint8Array {
   }
   if (Array.isArray(data) || data.length != null) {
     return Uint8Array.from(data);
+  }
+  if (typeof data === "object") {
+    if (data.data) {
+      return bytesOf(data.data);
+    }
+    const keys = Object.keys(data).filter((key) => /^\d+$/.test(key));
+    if (keys.length) {
+      const bytes = new Uint8Array(keys.length);
+      keys.forEach((key) => {
+        bytes[Number(key)] = Number(data[key]) || 0;
+      });
+      return bytes;
+    }
   }
   return new Uint8Array(0);
 }

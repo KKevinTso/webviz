@@ -59,8 +59,22 @@ type Props = {|
     pose: any,
     scale: any,
   |}>,
+  backgroundColor?: string,
   ...WorldSearchTextProps,
 |};
+
+function hexToRgba(color: ?string): ?[number, number, number, number] {
+  if (!color || typeof color !== "string" || color[0] !== "#" || (color.length !== 7 && color.length !== 4)) {
+    return undefined;
+  }
+  const hex = color.length === 4 ? `#${color[1]}${color[1]}${color[2]}${color[2]}${color[3]}${color[3]}` : color;
+  return [
+    parseInt(hex.slice(1, 3), 16) / 255,
+    parseInt(hex.slice(3, 5), 16) / 255,
+    parseInt(hex.slice(5, 7), 16) / 255,
+    1,
+  ];
+}
 
 function getMarkers(markerProviders: MarkerProvider[], hooks: ThreeDimensionalVizHooks): InteractiveMarkersByType {
   const markers: InteractiveMarkersByType = {
@@ -141,6 +155,7 @@ function World(
     onCameraStateChange,
     diffModeEnabled,
     cameraState,
+    backgroundColor,
     hooks,
     isPlaying,
     isDemoMode,
@@ -183,6 +198,7 @@ function World(
 
   return (
     <OffscreenWorldview
+      backgroundColor={hexToRgba(backgroundColor)}
       cameraState={cameraState}
       enableStackedObjectEvents={!isPlaying}
       hideDebug={inScreenshotTests()}

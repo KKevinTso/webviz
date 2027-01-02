@@ -14,8 +14,8 @@ import { applyPose } from "webviz-core/src/panels/ThreeDimensionalViz/foxglove3d
 import { browserAssetError, resolvedAssetUrl } from "webviz-core/src/panels/ThreeDimensionalViz/packageUrl";
 import Transforms, { type TransformElement } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms";
 import type { Pose } from "webviz-core/src/types/Messages";
-import { quaternionFromRpy } from "webviz-core/src/util/quaternionFromEuler";
 import { emptyPose } from "webviz-core/src/util/Pose";
+import { quaternionFromRpy } from "webviz-core/src/util/quaternionFromEuler";
 
 export type CustomLayerMarker = {|
   type: number,
@@ -139,7 +139,10 @@ function meshPoints(
   return points;
 }
 
-function geometriesForLink(link: { visuals: UrdfVisual[], collisions?: UrdfVisual[] }, displayMode: string): UrdfVisual[] {
+function geometriesForLink(
+  link: { visuals: UrdfVisual[], collisions?: UrdfVisual[] },
+  displayMode: string
+): UrdfVisual[] {
   if (displayMode === "collision") {
     return link.collisions || [];
   }
@@ -157,6 +160,7 @@ export function urdfModelToScene({
   jointPositions = {},
   displayMode = "auto",
   meshes = {},
+  meshErrors = {},
   meshUpAxis = "z",
   ignoreColladaUpAxis = false,
   sourceUrl,
@@ -168,6 +172,7 @@ export function urdfModelToScene({
   jointPositions?: { [string]: number },
   displayMode?: string,
   meshes?: { [string]: LoadedMesh },
+  meshErrors?: { [string]: string },
   meshUpAxis?: "y" | "z",
   ignoreColladaUpAxis?: boolean,
   sourceUrl?: string,
@@ -267,7 +272,9 @@ export function urdfModelToScene({
           });
           return;
         }
-        errors.push(`URDF mesh "${geometry.filename}" is still loading`);
+        errors.push(
+          meshErrors[url] || meshErrors[geometry.filename] || `URDF mesh "${geometry.filename}" is still loading`
+        );
       }
     });
   });
@@ -294,6 +301,7 @@ export function parseAndBuildUrdfScene(
     jointPositions?: { [string]: number },
     displayMode?: string,
     meshes?: { [string]: LoadedMesh },
+    meshErrors?: { [string]: string },
     meshUpAxis?: "y" | "z",
     ignoreColladaUpAxis?: boolean,
     sourceUrl?: string,
@@ -309,6 +317,7 @@ export function parseAndBuildUrdfScene(
       jointPositions: options?.jointPositions,
       displayMode: options?.displayMode,
       meshes: options?.meshes,
+      meshErrors: options?.meshErrors,
       meshUpAxis: options?.meshUpAxis,
       ignoreColladaUpAxis: options?.ignoreColladaUpAxis,
       sourceUrl: options?.sourceUrl,
@@ -330,6 +339,7 @@ export function meshLayerToScene({
   rootTf,
   frameId,
   meshes = {},
+  meshErrors = {},
   meshUpAxis = "z",
   ignoreColladaUpAxis = false,
 }: {
@@ -338,6 +348,7 @@ export function meshLayerToScene({
   rootTf: string,
   frameId: string,
   meshes?: { [string]: LoadedMesh },
+  meshErrors?: { [string]: string },
   meshUpAxis?: "y" | "z",
   ignoreColladaUpAxis?: boolean,
 }): CustomLayerScene {
@@ -395,8 +406,8 @@ export function meshLayerToScene({
     markers: [],
     gltfInstances: [],
     transforms: [],
-    errors: [`Mesh ${url} is still loading`],
-    status: "Mesh loading",
+    errors: [meshErrors[resolved] || meshErrors[url] || `Mesh ${url} is still loading`],
+    status: meshErrors[resolved] || meshErrors[url] ? "Mesh failed to load" : "Mesh loading",
   };
 }
 

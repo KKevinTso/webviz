@@ -168,4 +168,34 @@ describe("transformMessages", () => {
         .sort()
     ).toEqual(["carrot", "turtle1"]);
   });
+
+  it("applies a child pose relative to its parent frame", () => {
+    const transforms = new Transforms([
+      {
+        childFrame: "base_link",
+        parentFrame: "world",
+        pose: { position: { x: 0, y: 0, z: 0 }, orientation: identity },
+      },
+      {
+        childFrame: "camera",
+        parentFrame: "base_link",
+        pose: { position: { x: 0.4, y: 0, z: 1.4 }, orientation: identity },
+      },
+    ]);
+    const output = {
+      position: { x: 0, y: 0, z: 0 },
+      orientation: { ...identity },
+    };
+    const relative = transforms.apply(
+      output,
+      { position: { x: 0, y: 0, z: 0 }, orientation: identity },
+      "camera",
+      "base_link"
+    );
+    expect(relative).toBeTruthy();
+    expect(relative.position.x).toBeCloseTo(0.4);
+    expect(relative.position.y).toBeCloseTo(0);
+    expect(relative.position.z).toBeCloseTo(1.4);
+    expect(transforms.get("camera").isChildOfTransform("base_link")).toBe(true);
+  });
 });

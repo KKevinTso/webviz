@@ -7,24 +7,32 @@
 //  You may not use this file except in compliance with the License.
 
 import * as React from "react";
-import { type Time } from "rosbag";
+import { TimeUtil, type Time } from "rosbag";
 
-import { TimeUtil } from "rosbag";
-
-import { collectMeshUrls, convertTopicMessage } from "./sceneConvert";
-import { CAMERA_INFO_DATATYPES, isFoxglove3dDatatype, MARKER_DATATYPES } from "./datatypes";
 import { loadDracoDecoder } from "./compressedPointCloud";
-import { parseMessage } from "./parseMessage";
+import {
+  CAMERA_INFO_DATATYPES,
+  isFoxglove3dDatatype,
+  MARKER_DATATYPES,
+  OCCUPANCY_DATATYPES,
+  OCCUPANCY_UPDATE_DATATYPES,
+  VIDEO_DATATYPES,
+} from "./datatypes";
+import { bytesOf, parseMessage } from "./parseMessage";
+import { collectMeshUrls, convertTopicMessage } from "./sceneConvert";
 import { synchronizeTopics } from "./sync";
+import useBlocksByTopicWithFallback from "webviz-core/src/PanelAPI/useBlocksByTopicWithFallback";
+import VideoFrameDecoder from "webviz-core/src/panels/ImageView/decodeVideo";
 import { loadMeshUrl, type LoadedMesh } from "webviz-core/src/panels/ImageView/meshLoad";
 import { resolvedAssetUrl } from "webviz-core/src/panels/ThreeDimensionalViz/packageUrl";
 import Transforms from "webviz-core/src/panels/ThreeDimensionalViz/Transforms";
 import useLatestTopicMessages from "webviz-core/src/panels/ThreeDimensionalViz/useLatestTopicMessages";
-import useBlocksByTopicWithFallback from "webviz-core/src/PanelAPI/useBlocksByTopicWithFallback";
 import type { Topic } from "webviz-core/src/players/types";
 
 export function extra3dTopics(topics: Topic[], hiddenTopics: { [string]: boolean } = {}): string[] {
-  return topics.filter((topic) => isFoxglove3dDatatype(topic.datatype) && !hiddenTopics[topic.name]).map((topic) => topic.name);
+  return topics
+    .filter((topic) => isFoxglove3dDatatype(topic.datatype) && !hiddenTopics[topic.name])
+    .map((topic) => topic.name);
 }
 
 export function markerMeshTopics(topics: Topic[]): string[] {
@@ -43,6 +51,9 @@ export default function useFoxglove3dScene({
   topicSync,
   extraMeshUrls,
   labelScale,
+  imageRenderMode,
+  projectionFrame,
+  imageDistance,
 }: {
   topics: Topic[],
   currentTime: Time,
@@ -55,11 +66,15 @@ export default function useFoxglove3dScene({
   topicSync: { [string]: boolean },
   extraMeshUrls: string[],
   labelScale?: number,
+  imageRenderMode?: string,
+  projectionFrame?: string,
+  imageDistance?: number,
 }): {|
   markers: any[],
   errors: string[],
   status: string,
   meshes: { [string]: LoadedMesh },
+  meshErrors: { [string]: string },
   subscribeTopics: string[],
   syncStatus: string,
   cameraInfo: any,
@@ -69,6 +84,10 @@ export default function useFoxglove3dScene({
       ...new Set([
         ...extra3dTopics(topics, hiddenTopics),
         ...markerMeshTopics(topics).filter((topic) => !hiddenTopics[topic]),
+        ...topics
+          .filter((topic) => !hiddenTopics[topic.name] && OCCUPANCY_DATATYPES.has(topic.datatype))
+          .map((topic) => `${topic.name}_updates`)
+          .filter((name) => topics.some((topic) => topic.name === name)),
       ]),
     ],
     [hiddenTopics, topics]
@@ -80,7 +99,10 @@ export default function useFoxglove3dScene({
   );
   const blocks = useBlocksByTopicWithFallback(syncTopicNames);
   const [meshes, setMeshes] = React.useState<{ [string]: LoadedMesh }>({});
+  const [meshErrors, setMeshErrors] = React.useState<{ [string]: string }>({});
   const [dracoReady, setDracoReady] = React.useState(false);
+  const [videoFrames, setVideoFrames] = React.useState<{ [string]: any }>({});
+  const videoDecoderRef = React.useRef(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -119,21 +141,36 @@ export default function useFoxglove3dScene({
   React.useEffect(() => {
     let cancelled = false;
     meshUrls.forEach((url) => {
-      if (meshes[url]) {
+      // A failed URL must not be retried on every live frame. The catch below
+      // writes meshErrors, and retrying a cached rejection would setState in a loop.
+      if (meshes[url] || meshErrors[url]) {
         return;
       }
       loadMeshUrl(url, url)
         .then((mesh) => {
           if (!cancelled) {
             setMeshes((current) => ({ ...current, [url]: mesh }));
+            setMeshErrors((current) => {
+              if (!current[url]) {
+                return current;
+              }
+              const next = { ...current };
+              delete next[url];
+              return next;
+            });
           }
         })
-        .catch(() => {});
+        .catch((error) => {
+          if (!cancelled) {
+            const message = error.message || String(error);
+            setMeshErrors((current) => (current[url] === message ? current : { ...current, [url]: message }));
+          }
+        });
     });
     return () => {
       cancelled = true;
     };
-  }, [meshUrls, meshes]);
+  }, [meshUrls, meshes, meshErrors]);
 
   const syncState = React.useMemo(() => {
     if (!syncTimestamps || syncTopicNames.length < 2) {
@@ -146,10 +183,7 @@ export default function useFoxglove3dScene({
     for (const block of blocks) {
       for (const topic of syncTopicNames) {
         for (const message of block[topic] || []) {
-          if (
-            message.receiveTime &&
-            TimeUtil.isGreaterThan(message.receiveTime, currentTime)
-          ) {
+          if (message.receiveTime && TimeUtil.isGreaterThan(message.receiveTime, currentTime)) {
             continue;
           }
           messagesByTopic[topic].push(message);
@@ -158,6 +192,62 @@ export default function useFoxglove3dScene({
     }
     return synchronizeTopics(syncTopicNames, messagesByTopic, currentTime);
   }, [blocks, currentTime, syncTopicNames, syncTimestamps]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const videoItems = latestItems.filter((item) => VIDEO_DATATYPES.has(item.datatype));
+    if (!videoItems.length) {
+      return undefined;
+    }
+    if (!videoDecoderRef.current) {
+      videoDecoderRef.current = new VideoFrameDecoder();
+    }
+    (async () => {
+      for (const item of videoItems) {
+        const parsed = parseMessage(item.message);
+        try {
+          const bitmap = await videoDecoderRef.current.decode(parsed.format || "h264", bytesOf(parsed.data), 0);
+          if (!bitmap || cancelled) {
+            continue;
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const context = canvas.getContext("2d");
+          if (!context) {
+            continue;
+          }
+          context.drawImage(bitmap, 0, 0);
+          const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height);
+          if (!cancelled) {
+            setVideoFrames((current) => ({
+              ...current,
+              [item.topic]: {
+                header: parsed.header || { frame_id: parsed.frame_id, stamp: parsed.timestamp },
+                frame_id: parsed.frame_id,
+                width: bitmap.width,
+                height: bitmap.height,
+                encoding: "rgb8",
+                data: pixels.data.filter((_, index) => index % 4 !== 3),
+              },
+            }));
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setVideoFrames((current) => ({
+              ...current,
+              [item.topic]: {
+                decodeError: (error && error.message) || videoDecoderRef.current.lastError || "Video decode failed",
+              },
+            }));
+          }
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [latestItems]);
 
   const cameraInfo = React.useMemo(() => {
     const infoTopic = topics.find((topic) => CAMERA_INFO_DATATYPES.has(topic.datatype));
@@ -175,6 +265,7 @@ export default function useFoxglove3dScene({
         errors: [],
         status: "",
         meshes,
+        meshErrors,
         subscribeTopics,
         syncStatus: "",
         cameraInfo,
@@ -183,8 +274,7 @@ export default function useFoxglove3dScene({
     const markers = [];
     const errors = [];
     const statuses = [];
-    const waiting =
-      syncTimestamps && syncTopicNames.length >= 2 && (syncState.waiting || !syncState.matched);
+    const waiting = syncTimestamps && syncTopicNames.length >= 2 && (syncState.waiting || !syncState.matched);
     for (const item of latestItems) {
       if (hiddenTopics[item.topic]) {
         continue;
@@ -196,6 +286,9 @@ export default function useFoxglove3dScene({
         syncState.matched && topicSync[item.topic] && syncState.matched[item.topic]
           ? syncState.matched[item.topic]
           : item;
+      const updates = latestItems
+        .filter((entry) => OCCUPANCY_UPDATE_DATATYPES.has(entry.datatype) && entry.topic === `${item.topic}_updates`)
+        .map((entry) => parseMessage(entry.message));
       const converted = convertTopicMessage({
         topic: item.topic,
         datatype: item.datatype,
@@ -206,8 +299,12 @@ export default function useFoxglove3dScene({
         meshUpAxis,
         ignoreColladaUpAxis,
         cameraInfo,
-        imageDistance: 2,
+        imageDistance: imageDistance == null ? 2 : imageDistance,
         labelScale: labelScale == null ? 1 : labelScale,
+        imageRenderMode,
+        projectionFrame,
+        occupancyUpdates: updates,
+        decodedImage: videoFrames[item.topic],
       });
       markers.push(...converted.markers);
       errors.push(...converted.errors);
@@ -234,6 +331,7 @@ export default function useFoxglove3dScene({
       errors,
       status: statuses.join(" · "),
       meshes,
+      meshErrors,
       subscribeTopics,
       syncStatus,
       cameraInfo,
@@ -242,11 +340,16 @@ export default function useFoxglove3dScene({
     cameraInfo,
     dracoReady,
     hiddenTopics,
+    imageDistance,
+    imageRenderMode,
+    projectionFrame,
+    videoFrames,
     ignoreColladaUpAxis,
     labelScale,
     latestItems,
     meshUpAxis,
     meshes,
+    meshErrors,
     rootTf,
     subscribeTopics,
     syncState,

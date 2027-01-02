@@ -16,6 +16,7 @@ import { decodeProtobuf, protobufSchemaToMsgDefinition } from "webviz-core/src/e
 import { ros2idlToMsgDefinition } from "webviz-core/src/encodings/ros2idl";
 import { normalizeRos2MsgDefinition } from "webviz-core/src/encodings/rosMsgText";
 import { schemaDefinition } from "webviz-core/src/panels/Publish/commonRosSchemas";
+import { setAssetFetcher } from "webviz-core/src/players/assetFetch";
 import {
   applyConnectionGraphUpdate,
   emptyConnectionGraphState,
@@ -146,8 +147,13 @@ export default class FoxgloveWebsocketPlayer implements Player {
   _nextSubscriptionId: number = 1;
   _providerTopics: ?(Topic[]);
   _providerDatatypes: ?RosDatatypes;
+  // JSON payloads can fill in fields the advertised schema omitted. Keep those
+  // inferred definitions off the provider datatype object so a live connection
+  // does not replace datatypes twice within 200ms and raise a warning.
+  _jsonWrapDatatypes: ?RosDatatypes;
   _parsedMessageDefinitionsByTopic: ParsedMessageDefinitionsByTopic = {};
   _definitionByTopic: { [string]: string } = {};
+  _jsonInferredTopics: Set<string> = new Set();
   _requestedSubscriptions: SubscribePayload[] = [];
   _parsedMessages: Message[] = [];
   _bobjects: BobjectMessage[] = [];
@@ -162,6 +168,9 @@ export default class FoxgloveWebsocketPlayer implements Player {
   _supportsParameters: boolean = false;
   _supportsParameterSubscribe: boolean = false;
   _supportsClientPublish: boolean = false;
+  _supportsAssets: boolean = false;
+  _pendingAssets: Map<number, {| resolve: (Uint8Array) => void, reject: (Error) => void |}> = new Map();
+  _nextAssetRequestId: number = 1;
   _supportsServices: boolean = false;
   _supportsConnectionGraph: boolean = false;
   _connectionGraph: ConnectionGraphState = emptyConnectionGraphState();
@@ -211,10 +220,13 @@ export default class FoxgloveWebsocketPlayer implements Player {
         this._channelIdBySubscriptionId = new Map();
         this._providerTopics = undefined;
         this._providerDatatypes = undefined;
+        this._jsonWrapDatatypes = undefined;
         this._capabilities = [];
         this._supportsParameters = false;
         this._supportsParameterSubscribe = false;
         this._supportsClientPublish = false;
+        this._supportsAssets = false;
+        setAssetFetcher(null);
         this._supportsServices = false;
         this._supportsConnectionGraph = false;
         this._connectionGraph = emptyConnectionGraphState();
@@ -253,7 +265,22 @@ export default class FoxgloveWebsocketPlayer implements Player {
     if (!this._ws || this._ws.readyState !== WebSocket.OPEN) {
       return;
     }
-    this._ws.send(bytes);
+    // Send an ArrayBuffer so the browser emits a binary WebSocket frame.
+    // A typed-array view can otherwise be mishandled by intermediaries as text,
+    // which makes Foxglove client-publish opcode 0x01 fail JSON parsing.
+    const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    this._ws.send(copy);
+  }
+
+  fetchAsset(uri: string): Promise<Uint8Array> {
+    if (!this._supportsAssets) {
+      return Promise.reject(new Error("This Foxglove WebSocket server did not advertise the assets capability."));
+    }
+    const requestId = this._nextAssetRequestId++;
+    this._sendJson({ op: "fetchAsset", uri, requestId });
+    return new Promise((resolve, reject) => {
+      this._pendingAssets.set(requestId, { resolve, reject });
+    });
   }
 
   _clearEmptyProviderTimer() {
@@ -459,6 +486,10 @@ export default class FoxgloveWebsocketPlayer implements Player {
       this._supportsParameters = serverCapabilities.includes("parameters");
       this._supportsParameterSubscribe = serverCapabilities.includes("parametersSubscribe");
       this._supportsClientPublish = serverCapabilities.includes("clientPublish");
+      this._supportsAssets = serverCapabilities.includes("assets");
+      if (this._supportsAssets) {
+        setAssetFetcher((uri) => this.fetchAsset(uri));
+      }
       this._supportsServices = serverCapabilities.includes("services");
       this._supportsConnectionGraph = serverCapabilities.includes("connectionGraph");
       this._supportedEncodings =
@@ -575,6 +606,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
     const datatypeDescriptions = [];
     this._parsedMessageDefinitionsByTopic = {};
     this._definitionByTopic = {};
+    this._jsonInferredTopics = new Set();
     for (const channel of this._channelsById.values()) {
       try {
         const definition = definitionForChannel(channel);
@@ -601,6 +633,7 @@ export default class FoxgloveWebsocketPlayer implements Player {
     }
     this._providerTopics = topics.sort((a, b) => a.name.localeCompare(b.name));
     this._providerDatatypes = bagConnectionsToDatatypes(datatypeDescriptions);
+    this._jsonWrapDatatypes = undefined;
     this._emitState();
   }
 
@@ -612,6 +645,23 @@ export default class FoxgloveWebsocketPlayer implements Player {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (opcode === 0x03) {
       this._handleServiceResponse(bytes);
+      return;
+    }
+    if (opcode === 0x04 && bytes.byteLength >= 6) {
+      const requestId = view.getUint32(1, true);
+      const status = bytes[5];
+      const pending = this._pendingAssets.get(requestId);
+      if (!pending) {
+        return;
+      }
+      this._pendingAssets.delete(requestId);
+      if (status === 0) {
+        pending.resolve(bytes.slice(6));
+      } else {
+        pending.reject(
+          new Error(new TextDecoder().decode(bytes.slice(6)) || `Asset fetch failed for request ${requestId}`)
+        );
+      }
       return;
     }
     if (opcode === 0x02 && bytes.byteLength >= 9) {
@@ -650,17 +700,51 @@ export default class FoxgloveWebsocketPlayer implements Player {
       this._currentTime = receiveTime;
     }
     this._start = this._start || receiveTime;
+    // JSON schemas from live servers are often incomplete. Infer the datatype
+    // from the first payload so bobject readers can see nested TF fields.
+    if (channel.encoding === "json") {
+      this._ensureJsonMessageDatatype(channel, parsed);
+    }
     if (this._parsedTopics.has(channel.topic)) {
       this._parsedMessages.push({ topic: channel.topic, receiveTime, message: parsed });
     }
     if (this._bobjectTopics.has(channel.topic) && this._providerDatatypes) {
-      this._bobjects.push({
-        topic: channel.topic,
-        receiveTime,
-        message: wrapJsObject(this._providerDatatypes, channel.schemaName, parsed),
-      });
+      try {
+        const datatypes =
+          channel.encoding === "json" && this._jsonWrapDatatypes ? this._jsonWrapDatatypes : this._providerDatatypes;
+        this._bobjects.push({
+          topic: channel.topic,
+          receiveTime,
+          message: wrapJsObject(datatypes, channel.schemaName, parsed),
+        });
+      } catch (error) {
+        sendNotification("Failed to decode Foxglove WebSocket message", error.message || String(error), "app", "warn");
+      }
     }
     this._emitState();
+  }
+
+  _ensureJsonMessageDatatype(channel: ChannelInfo, parsed: any) {
+    if (this._jsonInferredTopics.has(channel.topic) || !parsed || typeof parsed !== "object") {
+      return;
+    }
+    try {
+      const definition = jsonSchemaToMsgDefinition(undefined, parsed);
+      const parsedDefinition = parseMessageDefinition(definition);
+      this._definitionByTopic[channel.topic] = definition;
+      this._parsedMessageDefinitionsByTopic[channel.topic] = parsedDefinition;
+      this._jsonInferredTopics.add(channel.topic);
+      const descriptions = [];
+      for (const existing of this._channelsById.values()) {
+        const topicDefinition = this._definitionByTopic[existing.topic];
+        if (topicDefinition) {
+          descriptions.push({ type: existing.schemaName, messageDefinition: topicDefinition });
+        }
+      }
+      this._jsonWrapDatatypes = bagConnectionsToDatatypes(descriptions);
+    } catch (error) {
+      this._jsonInferredTopics.add(channel.topic);
+    }
   }
 
   _emitState = debouncePromise(() => {

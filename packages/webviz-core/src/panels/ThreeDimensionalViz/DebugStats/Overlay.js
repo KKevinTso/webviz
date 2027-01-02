@@ -17,6 +17,7 @@ import Rpc from "webviz-core/src/util/Rpc";
 type Props = {
   debug: boolean,
   rpc: Rpc,
+  showInTests?: boolean,
 };
 
 const style = {
@@ -71,7 +72,7 @@ function Renderer(props: RenderProps) {
     const bufferSize = (totalBufferSize / (1024 * 1024)).toFixed(1);
 
     return (
-      <div style={style}>
+      <div style={style} data-test="3d-debug-stats">
         <div>renders: {renderCount}</div>
         <div>
           buffers: {bufferCount} ({bufferSize}) Mb
@@ -89,7 +90,7 @@ function Renderer(props: RenderProps) {
 const MemoizedRenderer = React.memo<RenderProps>(Renderer);
 
 function Overlay(props: Props) {
-  const { rpc, debug } = props;
+  const { rpc, debug, showInTests } = props;
 
   const [debugStats, setDebugStats] = React.useState();
 
@@ -101,7 +102,7 @@ function Overlay(props: Props) {
     rpc.receive("updateDebugStats", updateDebugStats);
   }
 
-  if (process.env.NODE_ENV === "production" || inScreenshotTests() || !debug || !debugStats) {
+  if ((inScreenshotTests() && !showInTests) || !debug || !debugStats) {
     return null;
   }
 

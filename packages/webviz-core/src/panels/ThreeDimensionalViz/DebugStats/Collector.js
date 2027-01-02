@@ -22,8 +22,10 @@ function useDebugStats(): ?DebugStats {
   if (context.initializedData.regl) {
     const { stats } = context.initializedData.regl;
     const { bufferCount, elementsCount, textureCount, shaderCount } = stats;
-    const totalTextureSize = stats.getTotalTextureSize();
-    const totalBufferSize = stats.getTotalBufferSize();
+    const totalTextureSize =
+      typeof stats.getTotalTextureSize === "function" ? stats.getTotalTextureSize() : stats.totalTextureSize || 0;
+    const totalBufferSize =
+      typeof stats.getTotalBufferSize === "function" ? stats.getTotalBufferSize() : stats.totalBufferSize || 0;
     return {
       renderCount: renderCount.current,
       bufferCount,

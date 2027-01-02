@@ -760,6 +760,17 @@ export default class SceneBuilder implements MarkerProvider {
 
   _consumeMessage = (topic: string, datatype: string, msg: BobjectMessage): void => {
     const { message } = msg;
+    // Pose, Path, and OccupancyGrid are drawn by the Foxglove 3D converters.
+    if (
+      datatype === GEOMETRY_MSGS$POSE_STAMPED ||
+      datatype === "geometry_msgs/msg/PoseStamped" ||
+      datatype === NAV_MSGS$PATH ||
+      datatype === "nav_msgs/msg/Path" ||
+      datatype === NAV_MSGS$OCCUPANCY_GRID ||
+      datatype === "nav_msgs/msg/OccupancyGrid"
+    ) {
+      return;
+    }
     switch (datatype) {
       case VISUALIZATION_MSGS$WEBVIZ_MARKER:
       case VISUALIZATION_MSGS$MARKER:

@@ -83,7 +83,9 @@ export function missingPackageError(url: string): string {
   if (!parsed) {
     return `Cannot parse package URL: ${url}`;
   }
-  return `Missing package "${parsed.packageName}": package:// is not available in the browser without a local package path or an asset-fetching connection.`;
+  return `Missing package "${
+    parsed.packageName
+  }": package:// is not available in the browser without a local package path or an asset-fetching connection.`;
 }
 
 export function isPackageUrl(url: string): boolean {
@@ -95,10 +97,17 @@ export function isFileUrl(url: string): boolean {
 }
 
 export function browserAssetError(url: string, sourceUrl?: string): ?string {
+  const canFetch = require("webviz-core/src/players/assetFetch").canFetchAssets();
   if (isPackageUrl(url)) {
-    return resolvePackageUrl(url, sourceUrl) ? null : missingPackageError(url);
+    if (resolvePackageUrl(url, sourceUrl) || canFetch) {
+      return null;
+    }
+    return missingPackageError(url);
   }
   if (isFileUrl(url)) {
+    if (canFetch) {
+      return null;
+    }
     return `Cannot load ${url}: file:// is not available in the browser.`;
   }
   return null;

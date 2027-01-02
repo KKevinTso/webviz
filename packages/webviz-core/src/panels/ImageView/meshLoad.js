@@ -242,7 +242,7 @@ function sniffFormat(bytes: Uint8Array, name: string): string {
   if (text.includes("<COLLADA") || text.includes("<collada")) {
     return "dae";
   }
-  if (text.startsWith("{") && text.includes("\"asset\"")) {
+  if (text.startsWith("{") && text.includes('"asset"')) {
     return "gltf";
   }
   if (/(^|\n)v\s+/.test(text) && /(^|\n)f\s+/.test(decodeText(bytes))) {
@@ -307,18 +307,25 @@ export function loadMeshUrl(url: string, name?: string): Promise<LoadedMesh> {
   if (cached && typeof cached.then === "function") {
     return ((cached: any): Promise<LoadedMesh>);
   }
-  const pending = fetch(url)
-    .then((response) => {
-      if (!response.ok) {
-        throw new Error(`Failed to load mesh ${url}: ${response.status}`);
-      }
-      return response.arrayBuffer();
-    })
-    .then((buffer) => {
-      const mesh = parseMeshBytes(new Uint8Array(buffer), name || url);
-      meshCache[url] = mesh;
-      return mesh;
-    });
+  const resolved = require("webviz-core/src/panels/ThreeDimensionalViz/packageUrl").resolvedAssetUrl(url);
+  const needsAssetFetch =
+    (url.startsWith("package://") || url.startsWith("file://")) &&
+    (resolved === url || resolved.startsWith("package://") || resolved.startsWith("file://"));
+  const pending = (needsAssetFetch
+    ? require("webviz-core/src/players/assetFetch")
+        .fetchAssetBytes(url)
+        .then((bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+    : fetch(needsAssetFetch ? url : resolved).then((response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to load mesh ${url}: ${response.status}`);
+        }
+        return response.arrayBuffer();
+      })
+  ).then((buffer) => {
+    const mesh = parseMeshBytes(new Uint8Array(buffer), name || url);
+    meshCache[url] = mesh;
+    return mesh;
+  });
   meshCache[url] = pending;
   return pending;
 }
