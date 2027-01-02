@@ -10,6 +10,7 @@ import { useDrag, useDrop } from "react-dnd";
 import { useDispatch } from "react-redux";
 
 import { moveTab, type MoveTabPayload } from "webviz-core/src/actions/panels";
+import { isTabCopyModifierHeld } from "webviz-core/src/panels/Tab/tabCopyModifier";
 import { type DraggingTabItem, TAB_DRAG_TYPE, type TabActions } from "webviz-core/src/panels/Tab/TabDndContext";
 import { ToolbarTab } from "webviz-core/src/panels/Tab/ToolbarTab";
 
@@ -21,15 +22,17 @@ type Props = {|
   tabIndex: number,
   tabTitle: string,
   setDraggingTabState: ({ isOver: boolean, item: ?DraggingTabItem }) => void,
+  onTabContextMenu: (event: SyntheticMouseEvent<>, tabIndex: number) => void,
 |};
 
 export function DraggableToolbarTab(props: Props) {
-  const { isActive, tabCount, actions, panelId, tabTitle, tabIndex } = props;
+  const { isActive, tabCount, actions, panelId, tabTitle, tabIndex, onTabContextMenu } = props;
 
   const ref = useRef(null);
   const dispatch = useDispatch();
   const [{ isDragging }, dragRef] = useDrag({
-    item: { type: TAB_DRAG_TYPE, panelId, tabIndex },
+    item: { type: TAB_DRAG_TYPE, panelId, tabIndex, copy: false },
+    begin: () => ({ type: TAB_DRAG_TYPE, panelId, tabIndex, copy: isTabCopyModifierHeld() }),
     collect: (monitor) => ({
       isDragging: monitor.isDragging(),
     }),
@@ -40,10 +43,11 @@ export function DraggableToolbarTab(props: Props) {
     collect: (monitor) => ({
       isOver: monitor.isOver(),
     }),
-    drop: (sourceItem, _monitor) => {
+    drop: (sourceItem: DraggingTabItem, _monitor) => {
       const source = { panelId: sourceItem.panelId, tabIndex: sourceItem.tabIndex };
       const target = { tabIndex, panelId };
-      dispatch(moveTab(({ source, target }: MoveTabPayload)));
+      const copy = !!(sourceItem.copy || isTabCopyModifierHeld());
+      dispatch(moveTab(({ source, target, copy }: MoveTabPayload)));
     },
   });
 
@@ -57,8 +61,9 @@ export function DraggableToolbarTab(props: Props) {
     actions,
     isDragging,
     innerRef: ref,
-    hidden: isDragging,
+    hidden: isDragging && !isTabCopyModifierHeld(),
     highlight: isOver,
+    onTabContextMenu,
   };
   return <ToolbarTab {...tabProps} />;
 }

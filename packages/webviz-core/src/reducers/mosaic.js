@@ -33,8 +33,16 @@ export default function mosaicReducer(state: State, action: ActionTypes): State 
       };
     case "SET_SELECTED_PANEL_IDS":
       return { ...state, mosaic: { ...state.mosaic, selectedPanelIds: action.payload } };
-    case "SELECT_ALL_PANELS":
+    case "SELECT_ALL_PANELS": {
+      if (state.mosaic.leftSidebarOpen !== false && (state.mosaic.leftSidebarTab || "settings") === "settings") {
+        return state;
+      }
       return { ...state, mosaic: { ...state.mosaic, selectedPanelIds: getLeaves(state.persistedState.panels.layout) } };
+    }
+    case "SET_LEFT_SIDEBAR_OPEN":
+      return { ...state, mosaic: { ...state.mosaic, leftSidebarOpen: action.payload } };
+    case "SET_LEFT_SIDEBAR_TAB":
+      return { ...state, mosaic: { ...state.mosaic, leftSidebarTab: action.payload, leftSidebarOpen: true } };
     default:
       return { ...state, mosaic: state.mosaic };
   }

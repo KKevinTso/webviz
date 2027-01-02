@@ -65,10 +65,22 @@ type Props = {|
   tabCount: number,
   tabIndex: number,
   tabTitle: string,
+  onTabContextMenu?: (event: SyntheticMouseEvent<>, tabIndex: number) => void,
 |};
 
 export function ToolbarTab(props: Props) {
-  const { tabIndex, isActive, tabCount, tabTitle, isDragging, actions, innerRef, highlight, hidden } = props;
+  const {
+    tabIndex,
+    isActive,
+    tabCount,
+    tabTitle,
+    isDragging,
+    actions,
+    innerRef,
+    highlight,
+    hidden,
+    onTabContextMenu,
+  } = props;
 
   const inputRef = useRef<?HTMLInputElement>(null);
   const [title, setTitle] = useState<string>(tabTitle || "");
@@ -146,6 +158,14 @@ export function ToolbarTab(props: Props) {
       tabCount={tabCount}
       value={tabTitle || ""}
       onClick={onClickTab}
+      onContextMenu={(event) => {
+        if (onTabContextMenu) {
+          event.preventDefault();
+          event.stopPropagation();
+          onTabContextMenu(event, tabIndex);
+        }
+      }}
+      data-test={`toolbar-tab-${tabIndex}`}
       ref={innerRef}
       className={cx(styles.tab, { [styles.active]: isActive })}>
       <Tooltip contents={editingTitle ? "" : tabTitle || "Enter tab name"} placement="top">

@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
 import styles from "./index.module.scss";
+import { setLeftSidebarOpen, setLeftSidebarTab } from "webviz-core/src/actions/mosaic";
 import { savePanelConfigs } from "webviz-core/src/actions/panels";
 import { getGlobalHooks } from "webviz-core/src/loadWebviz";
 import { useDataSourceInfo } from "webviz-core/src/PanelAPI";
@@ -29,7 +30,6 @@ function currentPanelConfig(panelId: string, savedProps: { [string]: any }): any
 
 function StudioSidebar() {
   const [hooksImported, setHooksImported] = useState(getGlobalHooks().areHooksImported());
-  const [tab, setTab] = useState<TabId>("settings");
   const [topicFilter, setTopicFilter] = useState("");
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState<?string>(null);
@@ -37,6 +37,8 @@ function StudioSidebar() {
 
   const dispatch = useDispatch();
   const selectedPanelIds = useSelector((state: State) => state.mosaic.selectedPanelIds);
+  const leftSidebarOpen = useSelector((state: State) => state.mosaic.leftSidebarOpen !== false);
+  const tab: TabId = useSelector((state: State) => state.mosaic.leftSidebarTab || "settings");
   const savedProps = useSelector((state: State) => state.persistedState.panels.savedProps);
   const { topics } = useDataSourceInfo();
 
@@ -124,6 +126,10 @@ function StudioSidebar() {
     setDraftDirty(false);
   }, [dispatch, draft, selectedPanelId]);
 
+  if (!leftSidebarOpen) {
+    return null;
+  }
+
   return (
     <aside className={styles.sidebar} data-test="studio-sidebar">
       <div className={styles.tabs}>
@@ -131,15 +137,22 @@ function StudioSidebar() {
           type="button"
           className={cx(styles.tab, { [styles.tabActive]: tab === "settings" })}
           data-test="studio-sidebar-settings-tab"
-          onClick={() => setTab("settings")}>
+          onClick={() => dispatch(setLeftSidebarTab("settings"))}>
           Panel settings
         </button>
         <button
           type="button"
           className={cx(styles.tab, { [styles.tabActive]: tab === "topics" })}
           data-test="studio-sidebar-topics-tab"
-          onClick={() => setTab("topics")}>
+          onClick={() => dispatch(setLeftSidebarTab("topics"))}>
           Topics
+        </button>
+        <button
+          type="button"
+          className={styles.close}
+          data-test="studio-sidebar-close"
+          onClick={() => dispatch(setLeftSidebarOpen(false))}>
+          Close
         </button>
       </div>
       <div className={styles.body}>

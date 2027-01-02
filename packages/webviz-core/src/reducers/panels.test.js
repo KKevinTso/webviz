@@ -21,6 +21,8 @@ import {
   addPanel,
   dropPanel,
   moveTab,
+  duplicateTab,
+  pasteTab,
   startDrag,
   endDrag,
   fetchLayout,
@@ -481,6 +483,104 @@ describe("state.persistedState", () => {
         expect(panels.savedProps).toEqual({
           "Tab!a": { activeTabIdx: 1, tabs: [{ title: "B" }, { title: "A" }, { title: "C" }] },
         });
+      });
+    });
+
+    it("duplicates a tab and keeps the original panel configuration", () => {
+      const store = getStore();
+      store.dispatch(
+        importPanelLayout({
+          layout: "Tab!a",
+          savedProps: {
+            "Tab!a": {
+              activeTabIdx: 0,
+              tabs: [{ title: "Pose", layout: "RawMessages!pose" }],
+            },
+            "RawMessages!pose": { topicPath: "/turtle1/pose" },
+          },
+        })
+      );
+      store.dispatch(duplicateTab({ panelId: "Tab!a", tabIndex: 0 }));
+      store.checkState(({ persistedState: { panels } }) => {
+        const tabConfig = panels.savedProps["Tab!a"];
+        expect(tabConfig.tabs.length).toEqual(2);
+        expect(tabConfig.tabs[1].title).toEqual("Pose");
+        const copiedId = tabConfig.tabs[1].layout;
+        expect(copiedId).not.toEqual("RawMessages!pose");
+        expect(panels.savedProps[copiedId].topicPath).toEqual("/turtle1/pose");
+        expect(panels.savedProps["RawMessages!pose"].topicPath).toEqual("/turtle1/pose");
+      });
+    });
+
+    it("pastes a copied tab into another Tab panel with its configuration", () => {
+      const store = getStore();
+      store.dispatch(
+        importPanelLayout({
+          layout: { first: "Tab!a", second: "Tab!b", direction: "row" },
+          savedProps: {
+            "Tab!a": {
+              activeTabIdx: 0,
+              tabs: [{ title: "Pose", layout: "RawMessages!pose" }],
+            },
+            "Tab!b": {
+              activeTabIdx: 0,
+              tabs: [{ title: "Empty", layout: null }],
+            },
+            "RawMessages!pose": { topicPath: "/turtle1/pose" },
+          },
+        })
+      );
+      store.dispatch(
+        pasteTab({
+          panelId: "Tab!b",
+          clipboard: {
+            kind: "webviz.tab",
+            version: 1,
+            title: "Pose",
+            layout: "RawMessages!pose",
+            savedProps: { "RawMessages!pose": { topicPath: "/turtle1/pose" } },
+            userNodes: {},
+          },
+        })
+      );
+      store.checkState(({ persistedState: { panels } }) => {
+        const target = panels.savedProps["Tab!b"];
+        expect(target.tabs.length).toEqual(2);
+        expect(target.tabs[1].title).toEqual("Pose");
+        const pastedId = target.tabs[1].layout;
+        expect(pastedId).not.toEqual("RawMessages!pose");
+        expect(panels.savedProps[pastedId].topicPath).toEqual("/turtle1/pose");
+        expect(panels.savedProps["Tab!a"].tabs[0].layout).toEqual("RawMessages!pose");
+      });
+    });
+
+    it("copies a tab on Alt-drag instead of moving it", () => {
+      const store = getStore();
+      store.dispatch(
+        importPanelLayout({
+          layout: "Tab!a",
+          savedProps: {
+            "Tab!a": {
+              activeTabIdx: 0,
+              tabs: [{ title: "A", layout: "RawMessages!a" }, { title: "B", layout: null }],
+            },
+            "RawMessages!a": { topicPath: "/turtle1/pose" },
+          },
+        })
+      );
+      store.dispatch(
+        moveTab({
+          source: { panelId: "Tab!a", tabIndex: 0 },
+          target: { panelId: "Tab!a", tabIndex: 1 },
+          copy: true,
+        })
+      );
+      store.checkState(({ persistedState: { panels } }) => {
+        const tabConfig = panels.savedProps["Tab!a"];
+        expect(tabConfig.tabs.map((tab) => tab.title)).toEqual(["A", "A", "B"]);
+        expect(tabConfig.tabs[0].layout).toEqual("RawMessages!a");
+        expect(tabConfig.tabs[1].layout).not.toEqual("RawMessages!a");
+        expect(panels.savedProps[tabConfig.tabs[1].layout].topicPath).toEqual("/turtle1/pose");
       });
     });
 

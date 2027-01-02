@@ -9,18 +9,21 @@ import cx from "classnames";
 import { ConnectedRouter } from "connected-react-router";
 import React, { useEffect, useRef } from "react";
 import { hot } from "react-hot-loader/root";
-import { connect, Provider } from "react-redux";
+import { connect, Provider, useDispatch, useSelector } from "react-redux";
 import { Route } from "react-router";
 
 import styles from "./Root.module.scss";
 import SettingsMenu from "./SettingsMenu";
 import { redoLayoutChange, undoLayoutChange } from "webviz-core/src/actions/layoutHistory";
+import { setLeftSidebarOpen } from "webviz-core/src/actions/mosaic";
 import { importPanelLayout } from "webviz-core/src/actions/panels";
 import Logo from "webviz-core/src/assets/logo.svg";
 import AppMenu from "webviz-core/src/components/AppMenu";
 import ErrorBoundary from "webviz-core/src/components/ErrorBoundary";
 import GLCanvas from "webviz-core/src/components/GLCanvas";
+import GlobalKeyListener from "webviz-core/src/components/GlobalKeyListener";
 import LayoutMenu from "webviz-core/src/components/LayoutMenu";
+import { openLayoutModal } from "webviz-core/src/components/LayoutModal";
 import NotificationDisplay from "webviz-core/src/components/NotificationDisplay";
 import PanelLayout from "webviz-core/src/components/PanelLayout";
 import PlaybackControls from "webviz-core/src/components/PlaybackControls";
@@ -52,6 +55,8 @@ type Props = {|
 
 function App({ importPanelLayout: importPanelLayoutProp }) {
   const containerRef = useRef<?HTMLDivElement>(undefined);
+  const dispatch = useDispatch();
+  const leftSidebarOpen = useSelector((state) => state.mosaic.leftSidebarOpen !== false);
   useEffect(() => {
     // Focus on page load to enable keyboard interaction.
     if (containerRef.current) {
@@ -64,6 +69,7 @@ function App({ importPanelLayout: importPanelLayoutProp }) {
 
   return (
     <div ref={containerRef} className="app-container" tabIndex={0}>
+      <GlobalKeyListener history={history} openLayoutModal={() => openLayoutModal(history)} />
       <Route path="/shortcuts" component={ShortcutsModal} />
       <GLCanvas>
         <PlayerManager>
@@ -97,6 +103,15 @@ function App({ importPanelLayout: importPanelLayoutProp }) {
               </Toolbar>
               <div className={cx(styles.layout, "PanelLayout-root")}>
                 <StudioSidebar />
+                {!leftSidebarOpen && (
+                  <button
+                    type="button"
+                    className={styles.sidebarReopen}
+                    data-test="studio-sidebar-open"
+                    onClick={() => dispatch(setLeftSidebarOpen(true))}>
+                    Panel settings
+                  </button>
+                )}
                 <div className={styles.panelArea}>
                   <PanelLayout />
                 </div>
