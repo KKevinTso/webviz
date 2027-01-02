@@ -8,19 +8,24 @@
 
 import { mat4, quat, vec3 } from "gl-matrix";
 
-import parseUrdfModel, { type UrdfModel, type UrdfOrigin } from "./parseUrdfModel";
-import { browserAssetError } from "webviz-core/src/panels/ThreeDimensionalViz/packageUrl";
+import parseUrdfModel, { type UrdfModel, type UrdfOrigin, type UrdfVisual } from "./parseUrdfModel";
+import { convertUpAxis, meshUpAxisFor, type LoadedMesh } from "webviz-core/src/panels/ImageView/meshLoad";
+import { applyPose } from "webviz-core/src/panels/ThreeDimensionalViz/foxglove3d/geometry";
+import { browserAssetError, resolvedAssetUrl } from "webviz-core/src/panels/ThreeDimensionalViz/packageUrl";
 import Transforms, { type TransformElement } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms";
 import type { Pose } from "webviz-core/src/types/Messages";
 import { quaternionFromRpy } from "webviz-core/src/util/quaternionFromEuler";
 import { emptyPose } from "webviz-core/src/util/Pose";
 
 export type CustomLayerMarker = {|
-  type: 1 | 2 | 3,
+  type: number,
   id: string,
   pose: Pose,
   scale: {| x: number, y: number, z: number |},
   color: {| r: number, g: number, b: number, a: number |},
+  points?: Array<{| x: number, y: number, z: number |}>,
+  colors?: Array<{| r: number, g: number, b: number, a: number |}>,
+  text?: string,
 |};
 
 export type GltfInstance = {|
@@ -110,18 +115,62 @@ function transformPose(transforms: Transforms, pose: Pose, frameId: string, root
   return transforms.apply(output, pose, frameId, rootTf);
 }
 
+function meshPoints(
+  mesh: LoadedMesh,
+  pose: Pose,
+  scale: {| x: number, y: number, z: number |},
+  meshUpAxis: "y" | "z",
+  ignoreColladaUpAxis: boolean
+) {
+  const up = meshUpAxisFor(mesh, meshUpAxis, ignoreColladaUpAxis);
+  const points = [];
+  for (const triangle of mesh.triangles) {
+    for (const point of triangle) {
+      const oriented = convertUpAxis(point, up);
+      points.push(
+        applyPose(pose, {
+          x: oriented.x * (scale.x || 1),
+          y: oriented.y * (scale.y || 1),
+          z: oriented.z * (scale.z || 1),
+        })
+      );
+    }
+  }
+  return points;
+}
+
+function geometriesForLink(link: { visuals: UrdfVisual[], collisions?: UrdfVisual[] }, displayMode: string): UrdfVisual[] {
+  if (displayMode === "collision") {
+    return link.collisions || [];
+  }
+  if (displayMode === "visual") {
+    return link.visuals;
+  }
+  return link.visuals.length ? link.visuals : link.collisions || [];
+}
+
 export function urdfModelToScene({
   model,
   transforms,
   rootTf,
   framePrefix = "",
   jointPositions = {},
+  displayMode = "auto",
+  meshes = {},
+  meshUpAxis = "z",
+  ignoreColladaUpAxis = false,
+  sourceUrl,
 }: {
   model: UrdfModel,
   transforms: Transforms,
   rootTf: string,
   framePrefix?: string,
   jointPositions?: { [string]: number },
+  displayMode?: string,
+  meshes?: { [string]: LoadedMesh },
+  meshUpAxis?: "y" | "z",
+  ignoreColladaUpAxis?: boolean,
+  sourceUrl?: string,
 }): CustomLayerScene {
   const jointTransforms = urdfJointTransforms(model, jointPositions, framePrefix);
   const prefixedRoot = `${framePrefix}${model.rootLink}`;
@@ -148,7 +197,7 @@ export function urdfModelToScene({
 
   model.links.forEach((link) => {
     const frameId = `${framePrefix}${link.name}`;
-    link.visuals.forEach((visual, index) => {
+    geometriesForLink(link, displayMode).forEach((visual, index) => {
       const localPose = originToPose(visual.origin);
       const worldPose = transformPose(sceneTf, localPose, frameId, rootTf);
       if (!worldPose) {
@@ -157,10 +206,11 @@ export function urdfModelToScene({
       }
       visualCount += 1;
       const { geometry, color } = visual;
+      const kind = displayMode === "collision" ? "collision" : "visual";
       if (geometry.type === "box") {
         markers.push({
           type: 1,
-          id: `${frameId}-box-${index}`,
+          id: `${frameId}-${kind}-box-${index}`,
           pose: worldPose,
           scale: { x: geometry.size[0], y: geometry.size[1], z: geometry.size[2] },
           color,
@@ -169,7 +219,7 @@ export function urdfModelToScene({
         const diameter = geometry.radius * 2;
         markers.push({
           type: 2,
-          id: `${frameId}-sphere-${index}`,
+          id: `${frameId}-${kind}-sphere-${index}`,
           pose: worldPose,
           scale: { x: diameter, y: diameter, z: diameter },
           color,
@@ -178,27 +228,46 @@ export function urdfModelToScene({
         const diameter = geometry.radius * 2;
         markers.push({
           type: 3,
-          id: `${frameId}-cylinder-${index}`,
+          id: `${frameId}-${kind}-cylinder-${index}`,
           pose: worldPose,
           scale: { x: diameter, y: diameter, z: geometry.length },
           color,
         });
       } else if (geometry.type === "mesh") {
-        const assetError = browserAssetError(geometry.filename);
+        const assetError = browserAssetError(geometry.filename, sourceUrl);
         if (assetError) {
           errors.push(assetError);
           return;
         }
-        if (!/\.(glb|gltf)(\?|$)/i.test(geometry.filename)) {
-          errors.push(`URDF mesh "${geometry.filename}" is not a glTF file`);
+        const url = resolvedAssetUrl(geometry.filename, sourceUrl);
+        const mesh = meshes[url] || meshes[geometry.filename];
+        if (mesh) {
+          markers.push({
+            type: 11,
+            id: `${frameId}-${kind}-mesh-${index}`,
+            pose: emptyPose(),
+            scale: { x: 1, y: 1, z: 1 },
+            color,
+            points: meshPoints(
+              mesh,
+              worldPose,
+              { x: geometry.scale[0], y: geometry.scale[1], z: geometry.scale[2] },
+              meshUpAxis,
+              ignoreColladaUpAxis
+            ),
+          });
           return;
         }
-        gltfInstances.push({
-          id: `${frameId}-mesh-${index}`,
-          url: geometry.filename,
-          pose: worldPose,
-          scale: { x: geometry.scale[0], y: geometry.scale[1], z: geometry.scale[2] },
-        });
+        if (/\.(glb|gltf)(\?|$)/i.test(url)) {
+          gltfInstances.push({
+            id: `${frameId}-${kind}-mesh-${index}`,
+            url,
+            pose: worldPose,
+            scale: { x: geometry.scale[0], y: geometry.scale[1], z: geometry.scale[2] },
+          });
+          return;
+        }
+        errors.push(`URDF mesh "${geometry.filename}" is still loading`);
       }
     });
   });
@@ -208,7 +277,11 @@ export function urdfModelToScene({
     gltfInstances,
     transforms: jointTransforms,
     errors,
-    status: visualCount ? `URDF ${model.name}: ${visualCount} visual geometr${visualCount === 1 ? "y" : "ies"}` : `URDF ${model.name}: no visuals`,
+    status: visualCount
+      ? `URDF ${model.name}: ${visualCount} ${displayMode === "collision" ? "collision" : "visual"} geometr${
+          visualCount === 1 ? "y" : "ies"
+        }`
+      : `URDF ${model.name}: no ${displayMode === "collision" ? "collision" : "visual"} geometries`,
   };
 }
 
@@ -216,7 +289,15 @@ export function parseAndBuildUrdfScene(
   urdfXml: string,
   transforms: Transforms,
   rootTf: string,
-  options?: {| framePrefix?: string, jointPositions?: { [string]: number } |}
+  options?: {|
+    framePrefix?: string,
+    jointPositions?: { [string]: number },
+    displayMode?: string,
+    meshes?: { [string]: LoadedMesh },
+    meshUpAxis?: "y" | "z",
+    ignoreColladaUpAxis?: boolean,
+    sourceUrl?: string,
+  |}
 ): CustomLayerScene {
   try {
     const model = parseUrdfModel(urdfXml);
@@ -226,6 +307,11 @@ export function parseAndBuildUrdfScene(
       rootTf,
       framePrefix: options?.framePrefix,
       jointPositions: options?.jointPositions,
+      displayMode: options?.displayMode,
+      meshes: options?.meshes,
+      meshUpAxis: options?.meshUpAxis,
+      ignoreColladaUpAxis: options?.ignoreColladaUpAxis,
+      sourceUrl: options?.sourceUrl,
     });
   } catch (error) {
     return {
@@ -243,16 +329,23 @@ export function meshLayerToScene({
   transforms,
   rootTf,
   frameId,
+  meshes = {},
+  meshUpAxis = "z",
+  ignoreColladaUpAxis = false,
 }: {
   url: string,
   transforms: Transforms,
   rootTf: string,
   frameId: string,
+  meshes?: { [string]: LoadedMesh },
+  meshUpAxis?: "y" | "z",
+  ignoreColladaUpAxis?: boolean,
 }): CustomLayerScene {
   const assetError = browserAssetError(url);
   if (assetError) {
     return { markers: [], gltfInstances: [], transforms: [], errors: [assetError], status: "Mesh failed to load" };
   }
+  const resolved = resolvedAssetUrl(url);
   const pose = transformPose(transforms, IDENTITY_POSE, frameId, rootTf);
   if (!pose) {
     return {
@@ -263,19 +356,47 @@ export function meshLayerToScene({
       status: "Mesh failed to load",
     };
   }
+  const mesh = meshes[resolved] || meshes[url];
+  if (mesh) {
+    return {
+      markers: [
+        {
+          type: 11,
+          id: `mesh-${url}`,
+          pose: emptyPose(),
+          scale: { x: 1, y: 1, z: 1 },
+          color: { r: 0.95, g: 0.35, b: 0.85, a: 1 },
+          points: meshPoints(mesh, pose, { x: 1, y: 1, z: 1 }, meshUpAxis, ignoreColladaUpAxis),
+        },
+      ],
+      gltfInstances: [],
+      transforms: [],
+      errors: [],
+      status: `Mesh ${mesh.format} ${url.startsWith("data:") ? "local file" : resolved}`,
+    };
+  }
+  if (/\.(glb|gltf)(\?|$)/i.test(resolved) || resolved.startsWith("data:")) {
+    return {
+      markers: [],
+      gltfInstances: [
+        {
+          id: `mesh-${url}`,
+          url: resolved,
+          pose,
+          scale: { x: 1, y: 1, z: 1 },
+        },
+      ],
+      transforms: [],
+      errors: [],
+      status: url.startsWith("data:") ? "Mesh local glTF" : `Mesh ${resolved}`,
+    };
+  }
   return {
     markers: [],
-    gltfInstances: [
-      {
-        id: `mesh-${url}`,
-        url,
-        pose,
-        scale: { x: 1, y: 1, z: 1 },
-      },
-    ],
+    gltfInstances: [],
     transforms: [],
-    errors: [],
-    status: url.startsWith("data:") ? "Mesh local glTF" : `Mesh ${url}`,
+    errors: [`Mesh ${url} is still loading`],
+    status: "Mesh loading",
   };
 }
 

@@ -227,8 +227,32 @@ function parseGlb(bytes: Uint8Array): LoadedMesh {
   return parseGltfJson(json, blob);
 }
 
-export function parseMeshBytes(bytes: Uint8Array, name: string): LoadedMesh {
+function sniffFormat(bytes: Uint8Array, name: string): string {
   const ext = extensionOf(name);
+  if (ext) {
+    return ext;
+  }
+  if (bytes.length >= 4 && bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
+    return "glb";
+  }
+  const text = decodeText(bytes.subarray(0, Math.min(bytes.length, 256))).trim();
+  if (text.startsWith("solid") || text.includes("facet")) {
+    return "stl";
+  }
+  if (text.includes("<COLLADA") || text.includes("<collada")) {
+    return "dae";
+  }
+  if (text.startsWith("{") && text.includes("\"asset\"")) {
+    return "gltf";
+  }
+  if (/(^|\n)v\s+/.test(text) && /(^|\n)f\s+/.test(decodeText(bytes))) {
+    return "obj";
+  }
+  return ext;
+}
+
+export function parseMeshBytes(bytes: Uint8Array, name: string): LoadedMesh {
+  const ext = sniffFormat(bytes, name);
   if (ext === "stl") {
     return parseStl(bytes);
   }
@@ -275,7 +299,7 @@ export function getCachedMesh(url: string): ?LoadedMesh {
   return cached && cached.triangles ? ((cached: any): LoadedMesh) : null;
 }
 
-export function loadMeshUrl(url: string): Promise<LoadedMesh> {
+export function loadMeshUrl(url: string, name?: string): Promise<LoadedMesh> {
   const cached = meshCache[url];
   if (cached && cached.triangles) {
     return Promise.resolve(((cached: any): LoadedMesh));
@@ -291,7 +315,7 @@ export function loadMeshUrl(url: string): Promise<LoadedMesh> {
       return response.arrayBuffer();
     })
     .then((buffer) => {
-      const mesh = parseMeshBytes(new Uint8Array(buffer), url);
+      const mesh = parseMeshBytes(new Uint8Array(buffer), name || url);
       meshCache[url] = mesh;
       return mesh;
     });

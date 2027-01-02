@@ -17,8 +17,12 @@ describe("packageUrl", () => {
   });
 
   it("reports a missing package for browser package:// URLs", () => {
-    expect(missingPackageError("package://demo_robot/meshes/wheel.glb")).toContain('Missing package "demo_robot"');
-    expect(browserAssetError("package://demo_robot/meshes/wheel.glb")).toContain("not available in the browser");
+    expect(missingPackageError("package://missing_pkg/meshes/wheel.glb")).toContain('Missing package "missing_pkg"');
+    expect(browserAssetError("package://missing_pkg/meshes/wheel.glb")).toContain("not available in the browser");
+  });
+
+  it("resolves a known local package path", () => {
+    expect(browserAssetError("package://demo_robot/meshes/wheel.glb")).toBeNull();
   });
 
   it("reports file:// as unavailable in the browser", () => {

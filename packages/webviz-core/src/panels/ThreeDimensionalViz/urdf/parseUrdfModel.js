@@ -28,6 +28,7 @@ export type UrdfVisual = {|
 export type UrdfLink = {|
   name: string,
   visuals: UrdfVisual[],
+  collisions: UrdfVisual[],
 |};
 
 export type UrdfJoint = {|
@@ -175,22 +176,24 @@ export default function parseUrdfModel(urdfXml: string): UrdfModel {
         color: parseColor(visualNode, materialsByName),
       });
     }
-    if (!visuals.length) {
-      const collisionNodes = linkNode.getElementsByTagName("collision");
-      for (let c = 0; c < collisionNodes.length; c++) {
-        const collisionNode = collisionNodes[c];
-        const geometry = parseGeometry(collisionNode);
-        if (!geometry) {
-          continue;
-        }
-        visuals.push({
-          origin: parseOrigin(firstChild(collisionNode, "origin")),
-          geometry,
-          color: DEFAULT_COLOR,
-        });
+    const collisions: UrdfVisual[] = [];
+    const collisionNodes = linkNode.getElementsByTagName("collision");
+    for (let c = 0; c < collisionNodes.length; c++) {
+      const collisionNode = collisionNodes[c];
+      const geometry = parseGeometry(collisionNode);
+      if (!geometry) {
+        continue;
       }
+      collisions.push({
+        origin: parseOrigin(firstChild(collisionNode, "origin")),
+        geometry,
+        color: { r: 0.2, g: 0.8, b: 0.3, a: 0.45 },
+      });
     }
-    links.push({ name, visuals });
+    if (!visuals.length) {
+      visuals.push(...collisions);
+    }
+    links.push({ name, visuals, collisions });
   }
 
   const joints: UrdfJoint[] = [];

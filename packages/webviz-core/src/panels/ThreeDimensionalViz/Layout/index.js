@@ -151,6 +151,8 @@ type Props = {|
   topics: Topic[],
   transforms: Transforms,
   customLayerScene?: any,
+  publishMode?: boolean,
+  onPublishClick?: (point: { x: number, y: number, z: number }) => void,
 |};
 
 export type UserSelectionState = {
@@ -191,6 +193,8 @@ export default function Layout({
   targetPose,
   transforms,
   customLayerScene,
+  publishMode,
+  onPublishClick,
   setSubscriptions,
   config: {
     autoTextBackgroundColor,
@@ -209,6 +213,7 @@ export default function Layout({
     disableAutoOpenClickedObject,
     sphericalRangeScale,
     searchText: savedSearchText,
+    fixedFrame,
   },
 }: Props) {
   const getSaveConfig = useGetCurrentValue(saveConfig);
@@ -230,14 +235,20 @@ export default function Layout({
   }>();
 
   const rootTf = useMemo(
-    () =>
-      frame &&
-      resolveSceneRoot(
+    () => {
+      if (!frame) {
+        return null;
+      }
+      if (fixedFrame) {
+        return fixedFrame;
+      }
+      return resolveSceneRoot(
         transforms,
         displayFrame || followTf,
         getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
-      ),
-    [frame, transforms, followTf, displayFrame]
+      );
+    },
+    [fixedFrame, frame, transforms, followTf, displayFrame]
   );
 
   const [availableNamespacesByTopic, setAvailableNamespacesByTopic] = useState({});
@@ -473,6 +484,8 @@ export default function Layout({
     topics,
     autoSyncCameraState: !!autoSyncCameraState,
     isDrawing,
+    publishMode: !!publishMode,
+    onPublishClick,
   });
   callbackInputsRef.current = {
     cameraState,
@@ -485,6 +498,8 @@ export default function Layout({
     topics,
     autoSyncCameraState: !!autoSyncCameraState,
     isDrawing,
+    publishMode: !!publishMode,
+    onPublishClick,
   };
   const setColorOverrideBySourceIdxByVariable = useCallback((_colorOverrideBySourceIdxByVariable) => {
     callbackInputsRef.current.saveConfig({ colorOverrideBySourceIdxByVariable: _colorOverrideBySourceIdxByVariable });
@@ -554,6 +569,11 @@ export default function Layout({
         }
         // Don't set any clicked objects when measuring distance or drawing polygons.
         if (callbackInputsRef.current.isDrawing) {
+          return;
+        }
+        if (callbackInputsRef.current.publishMode && callbackInputsRef.current.onPublishClick && args && args.ray) {
+          const hit = args.ray.planeIntersection([0, 0, 0], [0, 0, 1]);
+          callbackInputsRef.current.onPublishClick({ x: hit[0], y: hit[1], z: hit[2] });
           return;
         }
         const newClickedObjects = (args && args.objects) || [];

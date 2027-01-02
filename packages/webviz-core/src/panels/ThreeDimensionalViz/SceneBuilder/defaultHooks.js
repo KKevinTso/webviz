@@ -10,6 +10,7 @@ import type { ThreeDimensionalVizHooks } from "./types";
 import PoseMarkers from "webviz-core/src/panels/ThreeDimensionalViz/commands/PoseMarkers";
 import { defaultMapPalette } from "webviz-core/src/panels/ThreeDimensionalViz/commands/utils";
 import LaserScanVert from "webviz-core/src/panels/ThreeDimensionalViz/LaserScanVert";
+import { isFoxglove3dDatatype } from "webviz-core/src/panels/ThreeDimensionalViz/foxglove3d/datatypes";
 import { isTransformDatatype } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
 
 const sceneBuilderHooks: ThreeDimensionalVizHooks = {
@@ -17,7 +18,7 @@ const sceneBuilderHooks: ThreeDimensionalVizHooks = {
   getTopicsToRender: () => new Set(),
   consumeBobject: (topic, datatype, msg, consumeMethods, { errors }) => {
     // TF messages are consumed by TransformBuilder, not SceneBuilder.
-    if (isTransformDatatype(datatype)) {
+    if (isTransformDatatype(datatype) || isFoxglove3dDatatype(datatype)) {
       return;
     }
     errors.topicsWithError.set(topic, `Unrecognized topic datatype for scene: ${datatype}`);

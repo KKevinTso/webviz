@@ -959,7 +959,8 @@ export default class SceneBuilder implements MarkerProvider {
       case 7: return add.sphereList(marker);
       case 8: return add.points(marker);
       case 9: return add.text(marker);
-      // mesh resource not supported
+      // Mesh resources are rendered by the Foxglove 3D converter as triangle lists.
+      case 10: return;
       case 11: return add.triangleList(marker);
       case 101: return add.grid(marker);
       case 102: return add.pointcloud(marker);
