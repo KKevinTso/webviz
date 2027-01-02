@@ -24,7 +24,7 @@ const URDF = `<?xml version="1.0"?>
   </joint>
   <link name="mesh_link">
     <visual>
-      <geometry><mesh filename="package://demo_robot/meshes/wheel.glb"/></geometry>
+      <geometry><mesh filename="package://missing_pkg/meshes/wheel.glb"/></geometry>
     </visual>
   </link>
 </robot>`;
@@ -41,6 +41,6 @@ describe("urdfToScene", () => {
     const scene = parseAndBuildUrdfScene(URDF, transforms, "world");
     expect(scene.markers).toHaveLength(1);
     expect(scene.markers[0].type).toBe(1);
-    expect(scene.errors.join(" ")).toContain('Missing package "demo_robot"');
+    expect(scene.errors.join(" ")).toContain('Missing package "missing_pkg"');
   });
 });

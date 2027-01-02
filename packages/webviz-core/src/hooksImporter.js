@@ -147,6 +147,10 @@ export function perPanelHooks() {
     GEOMETRY_MSGS$POLYGON_STAMPED,
     TF2_MSGS$TF_MESSAGE,
   };
+  const { EXTRA_SUPPORTED_DATATYPES } = require("webviz-core/src/panels/ThreeDimensionalViz/foxglove3d/datatypes");
+  EXTRA_SUPPORTED_DATATYPES.forEach((datatype) => {
+    SUPPORTED_MARKER_DATATYPES[datatype] = datatype;
+  });
 
   return {
     Audio: { defaultTopic: null },
@@ -234,6 +238,20 @@ export function perPanelHooks() {
         settingsByKey: {},
         autoSyncCameraState: false,
         autoTextBackgroundColor: true,
+        meshUpAxis: "z",
+        ignoreColladaUpAxis: false,
+        syncTimestamps: false,
+        topicSync: {},
+        hiddenTopics: {},
+        showRenderStats: false,
+        backgroundColor: "#000000",
+        labelScale: 1,
+        logDepth: false,
+        locationTopic: "",
+        enuFrame: "",
+        publishTool: "point",
+        publishTopic: "/clicked_point",
+        publishMode: false,
       },
       topicSettingsEditors: {},
       SUPPORTED_MARKER_DATATYPES,

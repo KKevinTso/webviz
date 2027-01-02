@@ -193,6 +193,9 @@ export class WorldviewBase extends React.Component<BaseProps, State> {
     if (this.props.cameraState) {
       worldviewContext.cameraStore.setCameraState(this.props.cameraState);
     }
+    if (this.props.backgroundColor) {
+      worldviewContext.canvasBackgroundColor = this.props.backgroundColor;
+    }
     worldviewContext.onDirty();
   }
 

@@ -20,6 +20,10 @@ export type CustomLayerConfig = {|
   xml?: string,
   frameId?: string,
   label?: string,
+  controlMode?: "transforms" | "joint_states",
+  jointStatesTopic?: string,
+  displayMode?: "auto" | "visual" | "collision",
+  sourceUrl?: string,
 |};
 
 type Props = {|
@@ -110,13 +114,13 @@ export default function CustomLayers({ layers, topics, displayFrame, errors, sta
         Add mesh
       </button>
       <button data-test="3d-load-mesh-file" onClick={() => meshFileRef.current && meshFileRef.current.click()}>
-        Load glTF
+        Load mesh
       </button>
       <input
         ref={meshFileRef}
         data-test="3d-mesh-file"
         type="file"
-        accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+        accept=".glb,.gltf,.stl,.obj,.dae,model/gltf-binary,model/gltf+json"
         style={{ display: "none" }}
         onChange={async (event) => {
           const file = event.target.files && event.target.files[0];
@@ -193,6 +197,51 @@ export default function CustomLayers({ layers, topics, displayFrame, errors, sta
         }}>
         Add URDF topic
       </button>
+      <label>
+        URDF display{" "}
+        <select
+          data-test="3d-urdf-display-mode"
+          value={(layers.find((layer) => layer.type === "urdf") || {}).displayMode || "auto"}
+          onChange={(event) => {
+            const displayMode = event.target.value;
+            onChange(layers.map((layer) => (layer.type === "urdf" ? { ...layer, displayMode } : layer)));
+          }}>
+          <option value="auto">Auto</option>
+          <option value="visual">Visual</option>
+          <option value="collision">Collision</option>
+        </select>
+      </label>
+      <label>
+        URDF control{" "}
+        <select
+          data-test="3d-urdf-control-mode"
+          value={(layers.find((layer) => layer.type === "urdf") || {}).controlMode || "transforms"}
+          onChange={(event) => {
+            const controlMode = event.target.value;
+            onChange(
+              layers.map((layer) =>
+                layer.type === "urdf"
+                  ? { ...layer, controlMode, jointStatesTopic: layer.jointStatesTopic || "/joint_states" }
+                  : layer
+              )
+            );
+          }}>
+          <option value="transforms">Transforms</option>
+          <option value="joint_states">Joint states</option>
+        </select>
+      </label>
+      <label>
+        Joint states{" "}
+        <input
+          data-test="3d-joint-states-topic"
+          value={(layers.find((layer) => layer.type === "urdf") || {}).jointStatesTopic || "/joint_states"}
+          onChange={(event) => {
+            const jointStatesTopic = event.target.value;
+            onChange(layers.map((layer) => (layer.type === "urdf" ? { ...layer, jointStatesTopic } : layer)));
+          }}
+          style={{ width: 140 }}
+        />
+      </label>
       <button
         data-test="3d-check-package-url"
         onClick={() => {

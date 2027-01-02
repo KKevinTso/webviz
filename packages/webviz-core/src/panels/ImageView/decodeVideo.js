@@ -49,11 +49,85 @@ function h264CodecFromSps(sps: Uint8Array): string {
   return `avc1.${profile}${constraints}${level}`;
 }
 
+function hasAnnexBStartCode(data: Uint8Array): boolean {
+  return findStartCodes(data).length > 0;
+}
+
+function h264Description(sps: Uint8Array, pps: Uint8Array): Uint8Array {
+  const description = new Uint8Array(11 + sps.length + pps.length);
+  description[0] = 1;
+  description[1] = sps[1];
+  description[2] = sps[2];
+  description[3] = sps[3];
+  description[4] = 0xff;
+  description[5] = 0xe1;
+  description[6] = (sps.length >> 8) & 0xff;
+  description[7] = sps.length & 0xff;
+  description.set(sps, 8);
+  const offset = 8 + sps.length;
+  description[offset] = 1;
+  description[offset + 1] = (pps.length >> 8) & 0xff;
+  description[offset + 2] = pps.length & 0xff;
+  description.set(pps, offset + 3);
+  return description;
+}
+
+function annexBAccessUnits(data: Uint8Array): Uint8Array[][] {
+  const units = nalUnits(data);
+  const accessUnits = [];
+  let current = [];
+  let sawVcl = false;
+  for (const unit of units) {
+    const type = unit[0] & 0x1f;
+    const vcl = type >= 1 && type <= 5;
+    if (sawVcl && (vcl || type === 7)) {
+      accessUnits.push(current);
+      current = [];
+      sawVcl = false;
+    }
+    current.push(unit);
+    if (vcl) {
+      sawVcl = true;
+    }
+  }
+  if (current.length) {
+    accessUnits.push(current);
+  }
+  return accessUnits.length ? accessUnits : [units];
+}
+
+function accessUnitToAvcc(units: Uint8Array[]): Uint8Array {
+  let size = 0;
+  for (const unit of units) {
+    size += 4 + unit.length;
+  }
+  const avcc = new Uint8Array(size);
+  let offset = 0;
+  for (const unit of units) {
+    avcc[offset] = (unit.length >>> 24) & 0xff;
+    avcc[offset + 1] = (unit.length >>> 16) & 0xff;
+    avcc[offset + 2] = (unit.length >>> 8) & 0xff;
+    avcc[offset + 3] = unit.length & 0xff;
+    avcc.set(unit, offset + 4);
+    offset += 4 + unit.length;
+  }
+  return avcc;
+}
+
 function codecConfig(format: string, data: Uint8Array): any {
   const token = compressedFormatToken(format);
   if (token === "h264") {
-    const sps = nalUnits(data).find((nal) => (nal[0] & 0x1f) === 7);
-    return { codec: sps ? h264CodecFromSps(sps) : "avc1.42E01E" };
+    const units = nalUnits(data);
+    const sps = units.find((nal) => (nal[0] & 0x1f) === 7);
+    const pps = units.find((nal) => (nal[0] & 0x1f) === 8);
+    const config: any = {
+      codec: sps ? h264CodecFromSps(sps) : "avc1.42E01E",
+      hardwareAcceleration: "prefer-software",
+    };
+    if (sps && pps) {
+      config.description = h264Description(sps, pps);
+    }
+    return config;
   }
   if (token === "h265") {
     return { codec: "hev1.1.6.L93.B0" };
@@ -120,12 +194,33 @@ export default class VideoFrameDecoder {
       }
       await this._configure(token, data);
     }
-    const frame = await this._decodeChunk(token, data, timestampMicros);
+    const chunks =
+      token === "h264" && hasAnnexBStartCode(data)
+        ? annexBAccessUnits(data).map((units) => ({
+            bytes: accessUnitToAvcc(units),
+            key: units.some((nal) => {
+              const type = nal[0] & 0x1f;
+              return type === 5 || type === 7;
+            }),
+          }))
+        : [{ bytes: data, key: isKeyFrame(token, data) || token === "vp9" || token === "av1" }];
+    let frame = null;
+    for (let index = 0; index < chunks.length; index++) {
+      const decoded = await this._decodeChunk(token, chunks[index].bytes, timestampMicros + index, chunks[index].key);
+      if (decoded) {
+        frame = decoded;
+      }
+    }
     if (frame) {
+      const bitmap =
+        typeof frame.close === "function" && frame.displayWidth ? await self.createImageBitmap(frame) : frame;
+      if (bitmap !== frame && frame.close) {
+        frame.close();
+      }
       if (this._lastFrame && this._lastFrame.close) {
         this._lastFrame.close();
       }
-      this._lastFrame = frame;
+      this._lastFrame = bitmap;
     }
     return this._lastFrame;
   }
@@ -185,7 +280,16 @@ export default class VideoFrameDecoder {
 
   async _configure(format: string, data: Uint8Array) {
     const config = codecConfig(format, data);
-    const support = await self.VideoDecoder.isConfigSupported(config);
+    let support = await self.VideoDecoder.isConfigSupported(config);
+    if ((!support || !support.supported) && config.hardwareAcceleration) {
+      const fallback = { ...config };
+      delete fallback.hardwareAcceleration;
+      support = await self.VideoDecoder.isConfigSupported(fallback);
+      if (support && support.supported) {
+        config.hardwareAcceleration = undefined;
+        delete config.hardwareAcceleration;
+      }
+    }
     if (!support || !support.supported) {
       throw new Error(`Video codec ${config.codec} is not supported in this browser`);
     }
@@ -209,12 +313,12 @@ export default class VideoFrameDecoder {
     this._decoder.configure(config);
   }
 
-  _decodeChunk(format: string, data: Uint8Array, timestampMicros: number): Promise<?VideoFrame> {
+  _decodeChunk(format: string, data: Uint8Array, timestampMicros: number, keyFrame?: boolean): Promise<?VideoFrame> {
     return new Promise((resolve, reject) => {
       this._pending = { resolve, reject };
       try {
         const chunk = new self.EncodedVideoChunk({
-          type: isKeyFrame(format, data) ? "key" : "delta",
+          type: keyFrame || isKeyFrame(format, data) ? "key" : "delta",
           timestamp: timestampMicros,
           data,
         });

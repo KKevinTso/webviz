@@ -1,0 +1,44 @@
+solid fin
+  facet normal 0 0 0
+    outer loop
+      vertex -0.22 0.0 -0.22
+      vertex 0.22 0.0 -0.22
+      vertex 0.0 1.6 0.0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.22 0.0 -0.22
+      vertex 0.22 0.0 0.22
+      vertex 0.0 1.6 0.0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.22 0.0 0.22
+      vertex -0.22 0.0 0.22
+      vertex 0.0 1.6 0.0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex -0.22 0.0 0.22
+      vertex -0.22 0.0 -0.22
+      vertex 0.0 1.6 0.0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex -0.22 0.0 -0.22
+      vertex 0.22 0.0 0.22
+      vertex 0.22 0.0 -0.22
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex -0.22 0.0 -0.22
+      vertex -0.22 0.0 0.22
+      vertex 0.22 0.0 0.22
+    endloop
+  endfacet
+endsolid fin

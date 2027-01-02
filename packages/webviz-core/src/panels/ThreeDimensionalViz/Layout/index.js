@@ -39,6 +39,11 @@ import { type Save3DConfig, type ThreeDimensionalVizConfig } from "webviz-core/s
 import DebugStatsOverlay from "webviz-core/src/panels/ThreeDimensionalViz/DebugStats/Overlay";
 import { POLYGON_TAB_TYPE, type DrawingTabType } from "webviz-core/src/panels/ThreeDimensionalViz/DrawingTools";
 import MeasuringTool, { type MeasureInfo } from "webviz-core/src/panels/ThreeDimensionalViz/DrawingTools/MeasuringTool";
+import {
+  OCCUPANCY_DATATYPES,
+  PATH_DATATYPES,
+  POSE_STAMPED_DATATYPES,
+} from "webviz-core/src/panels/ThreeDimensionalViz/foxglove3d/datatypes";
 import IconOverlay from "webviz-core/src/panels/ThreeDimensionalViz/IconOverlay";
 import {
   InteractionContextMenu,
@@ -151,6 +156,8 @@ type Props = {|
   topics: Topic[],
   transforms: Transforms,
   customLayerScene?: any,
+  publishMode?: boolean,
+  onPublishClick?: (point: { x: number, y: number, z: number }) => void,
 |};
 
 export type UserSelectionState = {
@@ -191,6 +198,8 @@ export default function Layout({
   targetPose,
   transforms,
   customLayerScene,
+  publishMode,
+  onPublishClick,
   setSubscriptions,
   config: {
     autoTextBackgroundColor,
@@ -209,6 +218,16 @@ export default function Layout({
     disableAutoOpenClickedObject,
     sphericalRangeScale,
     searchText: savedSearchText,
+    fixedFrame,
+    showRenderStats,
+    logDepth,
+    backgroundColor,
+    showTransformLabels,
+    transformAxisScale,
+    transformLineWidth,
+    transformLineColor,
+    editableTransformOffsets,
+    transformOffsets,
   },
 }: Props) {
   const getSaveConfig = useGetCurrentValue(saveConfig);
@@ -229,16 +248,19 @@ export default function Layout({
     namespaceColor: ?string,
   }>();
 
-  const rootTf = useMemo(
-    () =>
-      frame &&
-      resolveSceneRoot(
-        transforms,
-        displayFrame || followTf,
-        getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
-      ),
-    [frame, transforms, followTf, displayFrame]
-  );
+  const rootTf = useMemo(() => {
+    if (!frame) {
+      return null;
+    }
+    if (fixedFrame) {
+      return fixedFrame;
+    }
+    return resolveSceneRoot(
+      transforms,
+      displayFrame || followTf,
+      getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
+    );
+  }, [fixedFrame, frame, transforms, followTf, displayFrame]);
 
   const [availableNamespacesByTopic, setAvailableNamespacesByTopic] = useState({});
   const [sceneErrorsByTopicKey, setSceneErrorsByTopicKey] = useState({});
@@ -455,6 +477,18 @@ export default function Layout({
     const topicsByTopicName = getTopicsByTopicName(topics);
     return filterMap(selectedTopicNames, (name) => topicsByTopicName[name]);
   }, [topics, selectedTopicNames]);
+  // Pose, Path, and OccupancyGrid are drawn by the Foxglove 3D converters.
+  // Leaving them on the legacy scene builder draws a second pose arrow, path, or grid.
+  const legacySelectedTopics = useMemo(
+    () =>
+      selectedTopics.filter(
+        (topic) =>
+          !POSE_STAMPED_DATATYPES.has(topic.datatype) &&
+          !PATH_DATATYPES.has(topic.datatype) &&
+          !OCCUPANCY_DATATYPES.has(topic.datatype)
+      ),
+    [selectedTopics]
+  );
 
   const handleDrawPolygons = useCallback((eventName: EventName, ev: MouseEvent, args: ?ReglClickInfo) => {
     polygonBuilder[eventName](ev, args);
@@ -473,6 +507,8 @@ export default function Layout({
     topics,
     autoSyncCameraState: !!autoSyncCameraState,
     isDrawing,
+    publishMode: !!publishMode,
+    onPublishClick,
   });
   callbackInputsRef.current = {
     cameraState,
@@ -485,6 +521,8 @@ export default function Layout({
     topics,
     autoSyncCameraState: !!autoSyncCameraState,
     isDrawing,
+    publishMode: !!publishMode,
+    onPublishClick,
   };
   const setColorOverrideBySourceIdxByVariable = useCallback((_colorOverrideBySourceIdxByVariable) => {
     callbackInputsRef.current.saveConfig({ colorOverrideBySourceIdxByVariable: _colorOverrideBySourceIdxByVariable });
@@ -554,6 +592,11 @@ export default function Layout({
         }
         // Don't set any clicked objects when measuring distance or drawing polygons.
         if (callbackInputsRef.current.isDrawing) {
+          return;
+        }
+        if (callbackInputsRef.current.publishMode && callbackInputsRef.current.onPublishClick && args && args.ray) {
+          const hit = args.ray.planeIntersection([0, 0, 0], [0, 0, 1]);
+          callbackInputsRef.current.onPublishClick({ x: hit[0], y: hit[1], z: hit[2] });
           return;
         }
         const newClickedObjects = (args && args.objects) || [];
@@ -765,7 +808,32 @@ export default function Layout({
       try {
         frameSent = await workerDataSender.renderFrame({
           cleared,
-          transformElements: transforms.rawTransforms,
+          transformElements: (() => {
+            const offsets = editableTransformOffsets ? transformOffsets : null;
+            if (!offsets) {
+              return transforms.rawTransforms;
+            }
+            return transforms.rawTransforms.map((item) => {
+              const offset = offsets[item.childFrame] || offsets[`/${item.childFrame}`];
+              if (!offset) {
+                return item;
+              }
+              return {
+                ...item,
+                pose: {
+                  ...item.pose,
+                  position: offset.position
+                    ? {
+                        x: item.pose.position.x + (offset.position.x || 0),
+                        y: item.pose.position.y + (offset.position.y || 0),
+                        z: item.pose.position.z + (offset.position.z || 0),
+                      }
+                    : item.pose.position,
+                  orientation: offset.orientation || item.pose.orientation,
+                },
+              };
+            });
+          })(),
           frame,
           frameIndex,
           playerId,
@@ -773,7 +841,7 @@ export default function Layout({
           flattenMarkers: !!flattenMarkers,
           selectedNamespacesByTopic,
           settingsByKey,
-          selectedTopics,
+          selectedTopics: legacySelectedTopics,
           globalVariables,
           linkedGlobalVariables,
           highlightMarkerMatchers,
@@ -795,7 +863,24 @@ export default function Layout({
           measurePoints: measureInfo.measurePoints,
           structuralDatatypes,
           worldContextValue,
-          debug,
+          debug: debug || !!showRenderStats,
+          logDepth: !!logDepth,
+          backgroundColor: backgroundColor || "#000000",
+          transformDisplay: {
+            labels: showTransformLabels !== false,
+            axisScale: transformAxisScale == null ? 1 : transformAxisScale,
+            lineWidth: transformLineWidth == null ? 1 : transformLineWidth,
+            lineColor: (() => {
+              const hex = transformLineColor || "#ffff00";
+              return {
+                r: parseInt(hex.slice(1, 3), 16) / 255,
+                g: parseInt(hex.slice(3, 5), 16) / 255,
+                b: parseInt(hex.slice(5, 7), 16) / 255,
+                a: 1,
+              };
+            })(),
+            showAll: true,
+          },
           sphericalRangeScale:
             sphericalRangeScale ||
             getGlobalHooks().perPanelHooks().ThreeDimensionalViz.sceneBuilderHooks.sphericalRangeScale,
@@ -826,7 +911,7 @@ export default function Layout({
     flattenMarkers,
     selectedNamespacesByTopic,
     settingsByKey,
-    selectedTopics,
+    legacySelectedTopics,
     globalVariables,
     linkedGlobalVariables,
     highlightMarkerMatchers,
@@ -848,6 +933,15 @@ export default function Layout({
     structuralDatatypes,
     worldContextValue,
     debug,
+    showRenderStats,
+    logDepth,
+    backgroundColor,
+    showTransformLabels,
+    transformAxisScale,
+    transformLineWidth,
+    transformLineColor,
+    editableTransformOffsets,
+    transformOffsets,
     sphericalRangeScale,
     customLayerScene,
   ]);
@@ -1101,7 +1195,7 @@ export default function Layout({
                         selectObject={selectObject}
                       />
                     )}
-                    <DebugStatsOverlay debug={debug} rpc={rpc} />
+                    <DebugStatsOverlay debug={debug || !!showRenderStats} showInTests={!!showRenderStats} rpc={rpc} />
                   </>
                 </Flex>
               )}

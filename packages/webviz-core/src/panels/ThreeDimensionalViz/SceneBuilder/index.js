@@ -760,6 +760,17 @@ export default class SceneBuilder implements MarkerProvider {
 
   _consumeMessage = (topic: string, datatype: string, msg: BobjectMessage): void => {
     const { message } = msg;
+    // Pose, Path, and OccupancyGrid are drawn by the Foxglove 3D converters.
+    if (
+      datatype === GEOMETRY_MSGS$POSE_STAMPED ||
+      datatype === "geometry_msgs/msg/PoseStamped" ||
+      datatype === NAV_MSGS$PATH ||
+      datatype === "nav_msgs/msg/Path" ||
+      datatype === NAV_MSGS$OCCUPANCY_GRID ||
+      datatype === "nav_msgs/msg/OccupancyGrid"
+    ) {
+      return;
+    }
     switch (datatype) {
       case VISUALIZATION_MSGS$WEBVIZ_MARKER:
       case VISUALIZATION_MSGS$MARKER:
@@ -959,7 +970,8 @@ export default class SceneBuilder implements MarkerProvider {
       case 7: return add.sphereList(marker);
       case 8: return add.points(marker);
       case 9: return add.text(marker);
-      // mesh resource not supported
+      // Mesh resources are rendered by the Foxglove 3D converter as triangle lists.
+      case 10: return;
       case 11: return add.triangleList(marker);
       case 101: return add.grid(marker);
       case 102: return add.pointcloud(marker);

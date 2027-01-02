@@ -137,8 +137,11 @@ export class WorldviewContext {
           "oes_texture_float",
           "oes_element_index_uint",
           "oes_standard_derivatives",
+          "ext_frag_depth",
         ],
-        profile: getNodeEnv() !== "production",
+        // Keep regl resource counters available in production builds so the 3D
+        // panel can show render stats outside development.
+        profile: true,
       })
     );
 

@@ -15,6 +15,7 @@ import type { RenderResult } from "./types";
 import signal, { type Signal } from "webviz-core/shared/signal";
 import type { GlobalVariables } from "webviz-core/src/hooks/useGlobalVariables";
 import { getIconName } from "webviz-core/src/panels/ThreeDimensionalViz/commands/OverlayProjector";
+import CustomLayerMarkers from "webviz-core/src/panels/ThreeDimensionalViz/CustomLayerMarkers";
 import DebugStatsCollector from "webviz-core/src/panels/ThreeDimensionalViz/DebugStats/Collector";
 import type { DebugStats } from "webviz-core/src/panels/ThreeDimensionalViz/DebugStats/types";
 import { type LinkedGlobalVariables } from "webviz-core/src/panels/ThreeDimensionalViz/Interactions/useLinkedGlobalVariables";
@@ -31,7 +32,6 @@ import Transforms, { type TransformElement } from "webviz-core/src/panels/ThreeD
 import TransformsBuilder from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/TransformsBuilder";
 import type { StructuralDatatypes } from "webviz-core/src/panels/ThreeDimensionalViz/utils/datatypes";
 import { type GLTextMarker } from "webviz-core/src/panels/ThreeDimensionalViz/utils/searchTextUtils";
-import CustomLayerMarkers from "webviz-core/src/panels/ThreeDimensionalViz/CustomLayerMarkers";
 import World from "webviz-core/src/panels/ThreeDimensionalViz/World";
 import WorldContext, { type WorldContextType } from "webviz-core/src/panels/ThreeDimensionalViz/WorldContext";
 import type { Frame, Topic } from "webviz-core/src/players/types";
@@ -77,6 +77,9 @@ type WorldRendererState = $ReadOnly<{|
   sphericalRangeScale: number,
   customLayerMarkers: any[],
   gltfInstances: any[],
+  logDepth?: boolean,
+  backgroundColor?: string,
+  transformDisplay?: any,
 |}>;
 
 type WorldRendererCallbacks = $ReadOnly<{|
@@ -202,6 +205,7 @@ function WorldRenderer(props: WorldRendererProps) {
     setAvailableNsAndErrors,
     structuralDatatypes,
     debug,
+    transformDisplay,
   } = props;
 
   const customLayerProvider = useMemo(() => new CustomLayerMarkers(props.customLayerMarkers || []), [
@@ -238,6 +242,9 @@ function WorldRenderer(props: WorldRendererProps) {
     // update the transforms and set the selected ones to render
     transformsBuilder.setTransforms(transforms, rootTf);
     transformsBuilder.setSelectedTransforms(selectedNamespacesByTopic[$TF] || []);
+    if (transformDisplay) {
+      transformsBuilder.setDisplay(transformDisplay);
+    }
   }, [
     colorOverrideMarkerMatchers,
     currentTime,
@@ -255,6 +262,7 @@ function WorldRenderer(props: WorldRendererProps) {
     structuralDatatypes,
     transforms,
     transformsBuilder,
+    transformDisplay,
   ]);
 
   const staticallyAvailableNamespacesByTopic = useMemo(() => hooks.getStaticallyAvailableNamespacesByTopic(), [hooks]);
@@ -273,9 +281,11 @@ function WorldRenderer(props: WorldRendererProps) {
   return (
     <WorldContext.Provider value={props.worldContextValue}>
       <World
+        {...props}
         ref={props.worldRef}
         autoTextBackgroundColor={!!props.autoTextBackgroundColor}
-        cameraState={props.cameraState}
+        cameraState={{ ...props.cameraState, logDepth: !!props.logDepth }}
+        backgroundColor={props.backgroundColor}
         isPlaying={!!props.isPlaying}
         isDemoMode={props.isDemoMode}
         diffModeEnabled={props.diffModeEnabled}
@@ -287,8 +297,7 @@ function WorldRenderer(props: WorldRendererProps) {
         showCrosshair={props.showCrosshair}
         markerProviders={[sceneBuilder, transformsBuilder, customLayerProvider]}
         sphericalRangeScale={props.sphericalRangeScale}
-        gltfInstances={props.gltfInstances}
-        {...props}>
+        gltfInstances={props.gltfInstances}>
         {mapElement}
         <DrawPolygons>{props.polygons}</DrawPolygons>
         {debug && <DebugStatsCollector setDebugStats={props.setDebugStats} />}
@@ -406,6 +415,9 @@ class LayoutWorker {
     sphericalRangeScale,
     customLayerMarkers,
     gltfInstances,
+    logDepth,
+    backgroundColor,
+    transformDisplay,
   }: $ReadOnly<{
     cleared: boolean,
     rootTf: string,
@@ -440,6 +452,9 @@ class LayoutWorker {
     sphericalRangeScale: number,
     customLayerMarkers: any[],
     gltfInstances: any[],
+    logDepth?: boolean,
+    backgroundColor?: string,
+    transformDisplay?: any,
   }>): Promise<RenderResult> => {
     this.hasChangedPlayerId = !shallowequal(this.playerId, playerId);
     this.playerId = playerId;
@@ -491,6 +506,9 @@ class LayoutWorker {
       sphericalRangeScale,
       customLayerMarkers: customLayerMarkers || [],
       gltfInstances: gltfInstances || [],
+      logDepth: !!logDepth,
+      backgroundColor: backgroundColor || "#000000",
+      transformDisplay,
     });
     await renderSignal;
 

@@ -8,6 +8,7 @@
 
 import FoxgloveWebsocketPlayer from "./FoxgloveWebsocketPlayer";
 import tick from "webviz-core/shared/tick";
+import { deepParse } from "webviz-core/src/util/binaryObjects";
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -161,12 +162,82 @@ describe("FoxgloveWebsocketPlayer parameters", () => {
       topic: "/cmd_vel",
       msg: { linear: { x: 1.5, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0.2 } },
     });
-    const frame = socket.sent.find((item) => item instanceof Uint8Array);
-    expect(frame).toBeTruthy();
+    const sent = socket.sent.find((item) => item instanceof Uint8Array || item instanceof ArrayBuffer);
+    expect(sent).toBeTruthy();
+    const frame = sent instanceof Uint8Array ? sent : new Uint8Array(sent);
     expect(frame[0]).toBe(0x01);
     const payload = JSON.parse(new TextDecoder().decode(frame.subarray(5)));
     expect(payload.linear.x).toBe(1.5);
     expect(payload.angular.z).toBe(0.2);
+    player.close();
+  });
+
+  it("keeps nested JSON transform fields when the advertised schema is incomplete", async () => {
+    const player = new FoxgloveWebsocketPlayer("ws://localhost:8765");
+    const states = [];
+    player.setListener(async (state) => {
+      states.push(state);
+    });
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.receive({
+      op: "serverInfo",
+      name: "tf-test",
+      capabilities: [],
+      supportedEncodings: ["json"],
+    });
+    socket.receive({
+      op: "advertise",
+      channels: [
+        {
+          id: 1,
+          topic: "/tf",
+          encoding: "json",
+          schemaName: "tf2_msgs/TFMessage",
+          schemaEncoding: "jsonschema",
+          schema: JSON.stringify({
+            type: "object",
+            properties: {
+              transforms: {
+                type: "array",
+                items: { type: "object", properties: { child_frame_id: { type: "string" } } },
+              },
+            },
+          }),
+        },
+      ],
+    });
+    await tick();
+    const advertisedDatatypes = states[states.length - 1].activeData.datatypes;
+    player.setSubscriptions([{ topic: "/tf", format: "bobjects" }]);
+    const payload = Buffer.from(
+      JSON.stringify({
+        transforms: [
+          {
+            header: { stamp: { sec: 1, nsec: 2 }, frame_id: "world" },
+            child_frame_id: "base_link",
+            transform: {
+              translation: { x: 0, y: 0, z: 0 },
+              rotation: { x: 0, y: 0, z: 0, w: 1 },
+            },
+          },
+        ],
+      })
+    );
+    const frame = Buffer.alloc(13 + payload.length);
+    frame.writeUInt8(1, 0);
+    frame.writeUInt32LE(1, 1);
+    frame.writeUInt32LE(1000000000, 5);
+    frame.writeUInt32LE(0, 9);
+    payload.copy(frame, 13);
+    socket.receiveBinary(frame);
+    await tick();
+    const latest = states[states.length - 1];
+    const message = latest.activeData.bobjects[0].message;
+    const parsed = deepParse(message);
+    expect(parsed.transforms[0].child_frame_id).toBe("base_link");
+    expect(parsed.transforms[0].header.frame_id).toBe("world");
+    expect(latest.activeData.datatypes).toBe(advertisedDatatypes);
     player.close();
   });
 
@@ -210,8 +281,9 @@ describe("FoxgloveWebsocketPlayer parameters", () => {
     expect(states[states.length - 1].capabilities).toContain("callService");
 
     const pending = player.callService({ service: "/add", payload: { a: 2, b: 3 } });
-    const frame = socket.sent.find((item) => item instanceof Uint8Array);
-    expect(frame).toBeTruthy();
+    const sent = socket.sent.find((item) => item instanceof Uint8Array || item instanceof ArrayBuffer);
+    expect(sent).toBeTruthy();
+    const frame = sent instanceof Uint8Array ? sent : new Uint8Array(sent);
     expect(frame[0]).toBe(0x02);
     const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
     expect(view.getUint32(1, true)).toBe(4);

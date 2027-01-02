@@ -122,9 +122,33 @@ export const blend = defaultBlend;
 // takes a regl command definition object and injects
 // position and rotation from the object pose and also
 // inserts some glsl helpers to apply the pose to points in a fragment shader
+function injectLogDepth(vert: string, frag: ?string): {| vert: string, frag: ?string |} {
+  let nextVert = vert;
+  if (!nextVert.includes("vLogDepth")) {
+    if (/precision\s+\w+\s+float\s*;/.test(nextVert)) {
+      nextVert = nextVert.replace(/precision\s+\w+\s+float\s*;/, (match) => `${match}\nvarying float vLogDepth;`);
+    } else {
+      nextVert = `precision mediump float;\nvarying float vLogDepth;\n${nextVert}`;
+    }
+    nextVert = nextVert.replace(
+      /gl_Position\s*=\s*([^;]+);/g,
+      (_match, expr) => `gl_Position = ${expr};\n    vLogDepth = 1.0 + gl_Position.w;`
+    );
+  }
+  let nextFrag = frag;
+  if (nextFrag && !nextFrag.includes("gl_FragDepthEXT")) {
+    nextFrag = `#extension GL_EXT_frag_depth : enable\nprecision mediump float;\nvarying float vLogDepth;\nuniform bool logDepthEnabled;\nuniform float logDepthBufFC;\n${nextFrag}`.replace(
+      /void\s+main\s*\(\s*\)\s*\{/,
+      "void main () {\n  if (logDepthEnabled) { gl_FragDepthEXT = log2(max(vLogDepth, 1.0001)) * logDepthBufFC * 0.5; }\n"
+    );
+  }
+  return { vert: nextVert, frag: nextFrag };
+}
+
 export function withPose(command: ReglCommand): ReglCommand {
-  const { vert, uniforms } = command;
-  const newVert = vert.replace("#WITH_POSE", rotateGLSL);
+  const { vert, frag, uniforms } = command;
+  const withLogDepth = injectLogDepth(vert.replace("#WITH_POSE", rotateGLSL), frag);
+  const patched = { vert: withLogDepth.vert, frag: withLogDepth.frag };
   const newUniforms = {
     ...uniforms,
     _position: (context, props) => {
@@ -135,10 +159,13 @@ export function withPose(command: ReglCommand): ReglCommand {
       const { orientation: r } = props.pose;
       return Array.isArray(r) ? r : [r.x, r.y, r.z, r.w];
     },
+    logDepthEnabled: (context) => !!context.logDepthEnabled,
+    logDepthBufFC: (context) => context.logDepthBufFC || 1,
   };
   return {
     ...command,
-    vert: newVert,
+    vert: patched.vert,
+    frag: patched.frag,
     uniforms: newUniforms,
   };
 }

@@ -16,36 +16,46 @@ import { FrameCompatibilityDEPRECATED } from "./FrameCompatibility";
 import { useMessagePipeline } from "webviz-core/src/components/MessagePipeline";
 import Panel from "webviz-core/src/components/Panel";
 import PanelContext from "webviz-core/src/components/PanelContext";
+import Publisher from "webviz-core/src/components/Publisher";
 import { getGlobalHooks } from "webviz-core/src/loadWebviz";
+import useDataSourceInfo from "webviz-core/src/PanelAPI/useDataSourceInfo";
 import CustomLayers, { type CustomLayerConfig } from "webviz-core/src/panels/ThreeDimensionalViz/CustomLayers";
 import {
   followModeToLegacy,
   resolveFollowMode,
   type FollowMode,
 } from "webviz-core/src/panels/ThreeDimensionalViz/followMode";
+import {
+  LOCATION_DATATYPES,
+  JOINT_STATE_DATATYPES,
+  isSceneBuilderDatatype,
+} from "webviz-core/src/panels/ThreeDimensionalViz/foxglove3d/datatypes";
+import { parseMessage } from "webviz-core/src/panels/ThreeDimensionalViz/foxglove3d/parseMessage";
+import useFoxglove3dScene from "webviz-core/src/panels/ThreeDimensionalViz/foxglove3d/useFoxglove3dScene";
 import Layout from "webviz-core/src/panels/ThreeDimensionalViz/Layout";
 import type { ColorOverrideBySourceIdxByVariable } from "webviz-core/src/panels/ThreeDimensionalViz/Layout";
 import type { TopicSettingsCollection } from "webviz-core/src/panels/ThreeDimensionalViz/SceneBuilder";
+import SceneSettings from "webviz-core/src/panels/ThreeDimensionalViz/SceneSettings";
 import {
   useTransformedCameraState,
   getNewCameraStateOnFollowChange,
 } from "webviz-core/src/panels/ThreeDimensionalViz/threeDimensionalVizUtils";
-import {
-  emptyCustomLayerScene,
-  mergeCustomLayerScenes,
-  meshLayerToScene,
-  parseAndBuildUrdfScene,
-} from "webviz-core/src/panels/ThreeDimensionalViz/urdf/urdfToScene";
 import { type TopicDisplayMode } from "webviz-core/src/panels/ThreeDimensionalViz/TopicTree/TopicViewModeSelector";
 import Transforms from "webviz-core/src/panels/ThreeDimensionalViz/Transforms";
 import {
   isTransformDatatype,
   resolveSceneRoot,
 } from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/transformMessages";
-import { deepParse } from "webviz-core/src/util/binaryObjects";
 import useTransformsNear from "webviz-core/src/panels/ThreeDimensionalViz/Transforms/useTransformsNear";
 import getTransformStatus from "webviz-core/src/panels/ThreeDimensionalViz/transformStatus";
+import {
+  emptyCustomLayerScene,
+  mergeCustomLayerScenes,
+  meshLayerToScene,
+  parseAndBuildUrdfScene,
+} from "webviz-core/src/panels/ThreeDimensionalViz/urdf/urdfToScene";
 import useLatestTopicMessages from "webviz-core/src/panels/ThreeDimensionalViz/useLatestTopicMessages";
+import { PlayerCapabilities } from "webviz-core/src/players/types";
 import type { Frame, Topic } from "webviz-core/src/players/types";
 import type { SaveConfig } from "webviz-core/src/types/panels";
 import { useChangeDetector } from "webviz-core/src/util/hooks";
@@ -81,6 +91,35 @@ export type ThreeDimensionalVizConfig = {
   staticTransformPath?: string,
   sphericalRangeScale?: number,
   searchText?: string,
+  meshUpAxis?: "y" | "z",
+  ignoreColladaUpAxis?: boolean,
+  syncTimestamps?: boolean,
+  topicSync?: { [string]: boolean },
+  hiddenTopics?: { [string]: boolean },
+  showRenderStats?: boolean,
+  backgroundColor?: string,
+  labelScale?: number,
+  logDepth?: boolean,
+  locationTopic?: string,
+  enuFrame?: string,
+  fixedFrame?: string | null,
+  transformRelativeTo?: string,
+  editableTransformOffsets?: boolean,
+  showTransformLabels?: boolean,
+  transformAxisScale?: number,
+  transformLineWidth?: number,
+  transformLineColor?: string,
+  transformOffsets?: { [string]: any },
+  imageRenderMode?: string,
+  projectionFrame?: string,
+  imageDistance?: number,
+  topicGroupBy?: string,
+  publishTool?: string,
+  publishTopic?: string,
+  publishXDeviation?: number,
+  publishYDeviation?: number,
+  publishThetaDeviation?: number,
+  publishMode?: boolean,
 };
 export type Save3DConfig = SaveConfig<ThreeDimensionalVizConfig>;
 
@@ -108,6 +147,10 @@ const BaseRenderer = (props: Props, ref) => {
   } = props;
   const { updatePanelConfig } = React.useContext(PanelContext) || {};
 
+  const { capabilities } = useDataSourceInfo();
+  const canPublish = capabilities.includes(PlayerCapabilities.advertise);
+  const publishRef = React.useRef(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { currentTime, isPlaying } = useMessagePipeline(
     useCallback(
       ({ playerState: { activeData } }) => ({
@@ -134,11 +177,25 @@ const BaseRenderer = (props: Props, ref) => {
   const transformElements = useTransformsNear(currentTime, config.staticTransformPath);
   const layers = useMemo(() => customLayers || [], [customLayers]);
   const urdfTopics = useMemo(
-    () => layers.filter((layer) => layer.type === "urdf" && layer.source === "topic" && layer.topic).map((layer) => layer.topic),
+    () =>
+      layers
+        .filter((layer) => layer.type === "urdf" && layer.source === "topic" && layer.topic)
+        .map((layer) => layer.topic),
     [layers]
   );
-  const urdfTopicMessages = useLatestTopicMessages(urdfTopics, currentTime);
-  const calculatedTransforms = useMemo(() => new Transforms(transformElements), [transformElements]);
+  const jointStateTopics = useMemo(() => {
+    const fromLayers = layers
+      .filter((layer) => layer.type === "urdf" && layer.controlMode === "joint_states")
+      .map((layer) => layer.jointStatesTopic || "/joint_states");
+    const available = topics.filter((topic) => JOINT_STATE_DATATYPES.has(topic.datatype)).map((topic) => topic.name);
+    return [...new Set([...fromLayers, ...available])];
+  }, [layers, topics]);
+  const urdfTopicMessages = useLatestTopicMessages([...urdfTopics, ...jointStateTopics], currentTime);
+  const calculatedTransforms = useMemo(
+    () =>
+      new Transforms(transformElements, config.editableTransformOffsets ? config.transformOffsets || {} : undefined),
+    [config.editableTransformOffsets, config.transformOffsets, transformElements]
+  );
   const transforms = props.transforms ?? calculatedTransforms;
   const displayFrameOptions = transforms
     .values()
@@ -165,11 +222,73 @@ const BaseRenderer = (props: Props, ref) => {
     followMode: resolvedFollowMode,
     transforms,
   });
-  const rootTf = resolveSceneRoot(
+  const rootTf =
+    config.fixedFrame && displayFrameOptions.includes(config.fixedFrame)
+      ? config.fixedFrame
+      : resolveSceneRoot(
+          transforms,
+          selectedDisplayFrame || followFrame,
+          getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
+        );
+  const extraMeshUrls = useMemo(() => {
+    const urls = [];
+    layers.forEach((layer) => {
+      if (layer.type === "mesh" && layer.url) {
+        urls.push(layer.url);
+      }
+      if (layer.type === "urdf") {
+        let xml = layer.xml || "";
+        if (layer.source === "topic" && layer.topic) {
+          const messages = urdfTopicMessages[layer.topic];
+          const parsed = messages && messages[0] ? parseMessage(messages[0].message) : null;
+          xml = (parsed && (parsed.data || parsed.xml || parsed)) || "";
+        }
+        if (typeof xml === "string" && xml) {
+          try {
+            const parseUrdfModel = require("webviz-core/src/panels/ThreeDimensionalViz/urdf/parseUrdfModel").default;
+            const { resolvedAssetUrl } = require("webviz-core/src/panels/ThreeDimensionalViz/packageUrl");
+            const model = parseUrdfModel(xml);
+            model.links.forEach((link) => {
+              [...link.visuals, ...(link.collisions || [])].forEach((item) => {
+                if (item.geometry && item.geometry.type === "mesh" && item.geometry.filename) {
+                  urls.push(resolvedAssetUrl(item.geometry.filename, layer.sourceUrl || layer.url));
+                }
+              });
+            });
+          } catch (_error) {
+            // Invalid URDF is reported when the scene is built.
+          }
+        }
+      }
+    });
+    return urls;
+  }, [layers, urdfTopicMessages]);
+  const hiddenTopics = useMemo(() => {
+    const hidden = { ...(config.hiddenTopics || {}) };
+    const checked = new Set(config.checkedKeys || ["name:Topics"]);
+    for (const topic of topics || []) {
+      if (isSceneBuilderDatatype(topic.datatype) && !checked.has(`t:${topic.name}`)) {
+        hidden[topic.name] = true;
+      }
+    }
+    return hidden;
+  }, [config.checkedKeys, config.hiddenTopics, topics]);
+  const foxgloveScene = useFoxglove3dScene({
+    topics,
+    currentTime,
     transforms,
-    selectedDisplayFrame || followFrame,
-    getGlobalHooks().perPanelHooks().ThreeDimensionalViz.rootTransformFrame
-  );
+    rootTf,
+    hiddenTopics,
+    meshUpAxis: config.meshUpAxis === "y" ? "y" : "z",
+    ignoreColladaUpAxis: !!config.ignoreColladaUpAxis,
+    syncTimestamps: !!config.syncTimestamps,
+    topicSync: config.topicSync || {},
+    extraMeshUrls,
+    labelScale: config.labelScale == null ? 1 : config.labelScale,
+    imageRenderMode: config.imageRenderMode || "default",
+    projectionFrame: config.projectionFrame || "",
+    imageDistance: config.imageDistance == null ? 2 : config.imageDistance,
+  });
   const customLayerScene = useMemo(() => {
     if (!rootTf) {
       return emptyCustomLayerScene();
@@ -181,6 +300,10 @@ const BaseRenderer = (props: Props, ref) => {
           transforms,
           rootTf,
           frameId: layer.frameId || selectedDisplayFrame || rootTf,
+          meshes: foxgloveScene.meshes,
+          meshErrors: foxgloveScene.meshErrors,
+          meshUpAxis: config.meshUpAxis === "y" ? "y" : "z",
+          ignoreColladaUpAxis: !!config.ignoreColladaUpAxis,
         });
       }
       if (layer.type === "urdf") {
@@ -188,7 +311,7 @@ const BaseRenderer = (props: Props, ref) => {
         if (layer.source === "topic" && layer.topic) {
           const messages = urdfTopicMessages[layer.topic];
           const message = messages && messages[0] && messages[0].message;
-          const parsed = message ? deepParse(message) : null;
+          const parsed = message ? parseMessage(message) : null;
           xml = (parsed && (parsed.data || parsed.xml || parsed)) || "";
           if (typeof xml !== "string") {
             xml = "";
@@ -198,32 +321,95 @@ const BaseRenderer = (props: Props, ref) => {
           return {
             ...emptyCustomLayerScene(),
             errors: [
-              layer.source === "topic"
-                ? `No robot description on ${layer.topic || "topic"}`
-                : "URDF file is empty",
+              layer.source === "topic" ? `No robot description on ${layer.topic || "topic"}` : "URDF file is empty",
             ],
             status: "URDF waiting for data",
           };
         }
-        return parseAndBuildUrdfScene(xml, transforms, rootTf);
+        const jointPositions = {};
+        if (layer.controlMode === "joint_states") {
+          const topic = layer.jointStatesTopic || "/joint_states";
+          const messages = urdfTopicMessages[topic];
+          const parsed = messages && messages[0] ? parseMessage(messages[0].message) : null;
+          if (parsed && Array.isArray(parsed.name) && Array.isArray(parsed.position)) {
+            parsed.name.forEach((name, index) => {
+              jointPositions[name] = Number(parsed.position[index]) || 0;
+            });
+          }
+        }
+        return parseAndBuildUrdfScene(xml, transforms, rootTf, {
+          jointPositions,
+          displayMode: layer.displayMode || "auto",
+          meshes: foxgloveScene.meshes,
+          meshErrors: foxgloveScene.meshErrors,
+          meshUpAxis: config.meshUpAxis === "y" ? "y" : "z",
+          ignoreColladaUpAxis: !!config.ignoreColladaUpAxis,
+          sourceUrl: layer.sourceUrl || layer.url,
+        });
       }
       return emptyCustomLayerScene();
     });
-    return mergeCustomLayerScenes(scenes);
-  }, [layers, rootTf, selectedDisplayFrame, transforms, urdfTopicMessages]);
+    const merged = mergeCustomLayerScenes(scenes);
+    return {
+      ...merged,
+      markers: merged.markers.concat(foxgloveScene.markers),
+      errors: merged.errors.concat(foxgloveScene.errors),
+      status: [merged.status, foxgloveScene.status].filter(Boolean).join(" · "),
+    };
+  }, [
+    config.ignoreColladaUpAxis,
+    config.meshUpAxis,
+    foxgloveScene.errors,
+    foxgloveScene.markers,
+    foxgloveScene.meshes,
+    foxgloveScene.meshErrors,
+    foxgloveScene.status,
+    layers,
+    rootTf,
+    selectedDisplayFrame,
+    transforms,
+    urdfTopicMessages,
+  ]);
   const sceneTransforms = useMemo(() => {
     if (!customLayerScene.transforms.length) {
       return transforms;
     }
     const known = new Set(transforms.values().map(({ id }) => id));
     const extra = customLayerScene.transforms.filter((item) => !known.has(item.childFrame));
-    return extra.length ? new Transforms(transforms.rawTransforms.concat(extra)) : transforms;
-  }, [customLayerScene.transforms, transforms]);
+    return extra.length
+      ? new Transforms(
+          transforms.rawTransforms.concat(extra),
+          config.editableTransformOffsets ? config.transformOffsets || {} : undefined
+        )
+      : transforms;
+  }, [config.editableTransformOffsets, config.transformOffsets, customLayerScene.transforms, transforms]);
   const statusTopics = useMemo(
     () => topics.filter((topic) => !isTransformDatatype(topic.datatype)).map((topic) => topic.name),
     [topics]
   );
   const statusMessages = useLatestTopicMessages(statusTopics, currentTime);
+  const transformReadout = (sceneTransforms.values() || [])
+    .filter((item) => item.id)
+    .slice(0, 8)
+    .map((item) => {
+      const relative =
+        config.transformRelativeTo === "fixed"
+          ? rootTf
+          : config.transformRelativeTo === "display"
+          ? selectedDisplayFrame || rootTf
+          : (item.parent && item.parent.id) || rootTf;
+      const pose = sceneTransforms.apply(
+        { position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+        { position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+        item.id,
+        relative || item.id
+      );
+      if (!pose) {
+        return `${item.id}: unavailable`;
+      }
+      return `${item.id}: ${pose.position.x.toFixed(2)}, ${pose.position.y.toFixed(2)}, ${pose.position.z.toFixed(2)}`;
+    })
+    .join(" · ");
   const transformStatus = getTransformStatus({
     frame: Object.keys(statusMessages).length ? statusMessages : frame,
     topics,
@@ -231,16 +417,15 @@ const BaseRenderer = (props: Props, ref) => {
     rootTf,
   });
 
-  const onSetSubscriptions = useCallback(
-    (subscriptions: string[]) => {
-      setSubscriptions([
-        ...getGlobalHooks().perPanelHooks().ThreeDimensionalViz.additionalSubscriptions,
-        ...subscriptions,
-        ...urdfTopics,
-      ]);
-    },
-    [setSubscriptions, urdfTopics]
-  );
+  const onSetSubscriptions = useCallback((subscriptions: string[]) => {
+    setSubscriptions([
+      ...getGlobalHooks().perPanelHooks().ThreeDimensionalViz.additionalSubscriptions,
+      ...subscriptions,
+      ...urdfTopics,
+      ...jointStateTopics,
+      ...foxgloveScene.subscribeTopics,
+    ]);
+  }, [foxgloveScene.subscribeTopics, jointStateTopics, setSubscriptions, urdfTopics]);
 
   // use callbackInputsRef to make sure the input changes don't trigger `onFollowChange` or `onAlignXYAxis` to change
   const callbackInputsRef = useRef({
@@ -315,7 +500,23 @@ const BaseRenderer = (props: Props, ref) => {
   React.useImperativeHandle(ref, (): any => ({ onFollowChange }));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }} data-test="3d-panel">
+    <div
+      style={{ display: "flex", flexDirection: "column", height: "100%", background: config.backgroundColor || "#000" }}
+      data-test="3d-panel">
+      {canPublish && config.publishMode && config.publishTopic ? (
+        <Publisher
+          ref={publishRef}
+          name="3D Panel"
+          topic={config.publishTopic}
+          datatype={
+            config.publishTool === "point"
+              ? "geometry_msgs/PointStamped"
+              : config.publishTool === "estimate"
+              ? "geometry_msgs/PoseWithCovarianceStamped"
+              : "geometry_msgs/PoseStamped"
+          }
+        />
+      ) : null}
       <div
         data-test="3d-transform-toolbar"
         style={{
@@ -385,7 +586,33 @@ const BaseRenderer = (props: Props, ref) => {
         </label>
         <span data-test="3d-follow-mode-value">{resolvedFollowMode}</span>
         <span data-test="3d-follow-frame-value">{selectedFollowFrame || "(none)"}</span>
+        <button data-test="3d-settings-toggle" onClick={() => setSettingsOpen((open) => !open)}>
+          Settings
+        </button>
+        <button
+          data-test="3d-publish-toggle"
+          onClick={() => saveConfig({ publishMode: !config.publishMode })}
+          style={{ color: config.publishMode ? "#6cf" : undefined }}>
+          Publish
+        </button>
+        <span data-test="3d-publish-status">
+          {canPublish ? "publish ready" : "Recordings cannot publish click coordinates."}
+        </span>
+        {foxgloveScene.syncStatus ? <span data-test="3d-sync-status-bar">{foxgloveScene.syncStatus}</span> : null}
       </div>
+      <SceneSettings
+        open={settingsOpen}
+        topics={topics.filter((topic) => topic.name)}
+        frameIds={displayFrameOptions}
+        locationTopics={topics.filter((topic) => LOCATION_DATATYPES.has(topic.datatype))}
+        config={config}
+        cameraState={configCameraState}
+        canPublish={canPublish}
+        syncStatus={foxgloveScene.syncStatus}
+        transformReadout={transformReadout}
+        onChange={(next) => saveConfig(next)}
+        onCameraChange={(next) => saveConfig({ cameraState: { ...configCameraState, ...next } })}
+      />
       <CustomLayers
         layers={layers}
         topics={topics}
@@ -414,6 +641,79 @@ const BaseRenderer = (props: Props, ref) => {
           transforms={sceneTransforms}
           customLayerScene={customLayerScene}
           setSubscriptions={onSetSubscriptions}
+          publishMode={!!config.publishMode && canPublish}
+          onPublishClick={(point) => {
+            if (!publishRef.current || !point) {
+              return;
+            }
+            const stamp = currentTime || { sec: 0, nsec: 0 };
+            const frameId = selectedDisplayFrame || rootTf || "";
+            if (config.publishTool === "point") {
+              publishRef.current.publish({
+                header: { stamp, frame_id: frameId },
+                point: { x: point.x, y: point.y, z: point.z },
+              });
+            } else if (config.publishTool === "estimate") {
+              const x = config.publishXDeviation == null ? 0.5 : config.publishXDeviation;
+              const y = config.publishYDeviation == null ? 0.5 : config.publishYDeviation;
+              const theta = config.publishThetaDeviation == null ? 0.26 : config.publishThetaDeviation;
+              publishRef.current.publish({
+                header: { stamp, frame_id: frameId },
+                pose: {
+                  pose: {
+                    position: { x: point.x, y: point.y, z: point.z },
+                    orientation: { x: 0, y: 0, z: 0, w: 1 },
+                  },
+                  covariance: [
+                    x * x,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    y * y,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    theta * theta,
+                  ],
+                },
+              });
+            } else {
+              publishRef.current.publish({
+                header: { stamp, frame_id: frameId },
+                pose: {
+                  position: { x: point.x, y: point.y, z: point.z },
+                  orientation: { x: 0, y: 0, z: 0, w: 1 },
+                },
+              });
+            }
+          }}
         />
       </div>
     </div>

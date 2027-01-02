@@ -192,10 +192,26 @@ export default class TransformsBuilder implements MarkerProvider {
     if (!transform.isChildOfTransform(rootTransformID)) {
       return;
     }
+    const axisScale = this.display.axisScale || 1;
     const markersForTransform: Marker[] = [
-      ...getAxesArrowMarkers(id, transform, rootTransformID),
-      ...getArrowToParentMarkers(id, transform, rootTransformID),
-      getAxisTextMarker(id, transform, rootTransformID),
+      ...getAxesArrowMarkers(id, transform, rootTransformID).map((marker) => ({
+        ...marker,
+        scale: {
+          x: (marker.scale?.x || 0.2) * axisScale,
+          y: (marker.scale?.y || 0.02) * axisScale,
+          z: (marker.scale?.z || 0.02) * axisScale,
+        },
+      })),
+      ...getArrowToParentMarkers(id, transform, rootTransformID).map((marker) => ({
+        ...marker,
+        color: this.display.lineColor,
+        scale: {
+          x: (marker.scale?.x || 0.02) * (this.display.lineWidth || 1),
+          y: (marker.scale?.y || 0.01) * (this.display.lineWidth || 1),
+          z: (marker.scale?.z || 0.05) * (this.display.lineWidth || 1),
+        },
+      })),
+      ...(this.display.labels ? [getAxisTextMarker(id, transform, rootTransformID)] : []),
     ];
     for (const marker of markersForTransform) {
       switch (marker.type) {
@@ -215,12 +231,33 @@ export default class TransformsBuilder implements MarkerProvider {
     this.selections = selections;
   }
 
+  display: {|
+    labels: boolean,
+    axisScale: number,
+    lineWidth: number,
+    lineColor: Color,
+    showAll: boolean,
+  |} = { labels: true, axisScale: 1, lineWidth: 1, lineColor: { r: 1, g: 1, b: 0, a: 1 }, showAll: false };
+
+  setDisplay(
+    display: $Shape<{|
+      labels: boolean,
+      axisScale: number,
+      lineWidth: number,
+      lineColor: Color,
+      showAll: boolean,
+    |}>
+  ) {
+    this.display = { ...this.display, ...display };
+  }
+
   renderMarkers = (add: MarkerCollector) => {
     const { selections, transforms } = this;
     if (!transforms) {
       return;
     }
-    for (const key of selections) {
+    const keys = this.display.showAll ? transforms.values().map((item) => item.id) : selections;
+    for (const key of keys) {
       const transform = this.transforms.get(key);
       if (!transform.isValid(this.rootTransformID)) {
         // If a marker doesn't exist yet, skip rendering for now, we might get the
