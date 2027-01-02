@@ -10,6 +10,10 @@ import React, { type Node as ReactNode, useCallback } from "react";
 import { SliderWithTicks } from "webviz-core/src/components/SliderWithTicks";
 import type { SliderProps } from "webviz-core/src/components/SliderWithTicks";
 import useGlobalVariables from "webviz-core/src/hooks/useGlobalVariables";
+import {
+  numericVariableValue,
+  snapSliderValue,
+} from "webviz-core/src/panels/GlobalVariableSlider/variableSliderConfig";
 
 type Props = {
   sliderProps: SliderProps,
@@ -19,12 +23,19 @@ type Props = {
 // A slider that controls the value of a global variable
 export default function GlobalVariableSlider(props: Props): ReactNode {
   const { globalVariables, setGlobalVariables } = useGlobalVariables();
-  const globalVariableValue = globalVariables[props.globalVariableName];
+  const { min, max, step } = props.sliderProps;
+  const globalVariableValue = snapSliderValue(
+    numericVariableValue(globalVariables[props.globalVariableName], min),
+    min,
+    max,
+    step
+  );
 
   const onChange = useCallback((newValue) => {
-    if (newValue !== globalVariableValue) {
-      setGlobalVariables({ [props.globalVariableName]: newValue });
+    const nextValue = snapSliderValue(newValue, min, max, step);
+    if (nextValue !== globalVariableValue) {
+      setGlobalVariables({ [props.globalVariableName]: nextValue });
     }
-  }, [props.globalVariableName, globalVariableValue, setGlobalVariables]);
+  }, [props.globalVariableName, globalVariableValue, max, min, setGlobalVariables, step]);
   return <SliderWithTicks value={globalVariableValue} sliderProps={props.sliderProps} onChange={onChange} />;
 }
