@@ -142,6 +142,29 @@ describe("Teleop panel", () => {
     });
   });
 
+  it("does not send the stop button message on release when stop on release is off", () => {
+    const publish = jest.fn();
+    const wrapper = mount(
+      <PanelSetup fixture={liveFixture(publish)}>
+        <Teleop config={{ ...DEFAULT_TELEOP_CONFIG, stopOnRelease: false }} saveConfig={jest.fn()} />
+      </PanelSetup>
+    );
+    act(() => {
+      wrapper
+        .find("[data-test='teleop-button-up']")
+        .hostNodes()
+        .simulate("mousedown");
+    });
+    act(() => {
+      window.dispatchEvent(new window.MouseEvent("mouseup"));
+    });
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenLastCalledWith({
+      topic: "/cmd_vel",
+      msg: { linear: { x: 1, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } },
+    });
+  });
+
   it("sends the stop button message when a directional button is released", () => {
     const publish = jest.fn();
     const wrapper = mount(
@@ -228,5 +251,23 @@ describe("Teleop panel", () => {
       </PanelSetup>
     );
     expect(wrapper.find("[data-test='teleop-data-source']").hostNodes()).toHaveLength(1);
+    expect(
+      wrapper
+        .find("[data-test='teleop-data-source-wrap']")
+        .hostNodes()
+        .text()
+    ).toContain("Data source");
+    expect(
+      wrapper
+        .find("[data-test='teleop-data-source']")
+        .hostNodes()
+        .text()
+    ).toContain("Slot A");
+    expect(
+      wrapper
+        .find("[data-test='teleop-data-source']")
+        .hostNodes()
+        .text()
+    ).toContain("Slot B");
   });
 });

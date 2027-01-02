@@ -132,12 +132,26 @@ const SPadButton = styled.button`
   opacity: ${(props) => (props.disabled ? 0.45 : 1)};
 `;
 
-const SSource = styled.select`
+const SSourceWrap = styled.label`
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-left: 8px;
+  font-size: 12px;
+  color: #ddd;
+  flex-shrink: 0;
+`;
+
+const SSource = styled.select`
+  min-width: 92px;
   background: #222;
   color: #eee;
   border: 1px solid #444;
   height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
+  margin: 0;
 `;
 
 const SLast = styled.div`
@@ -297,13 +311,16 @@ function TeleopPanel({ config: rawConfig, saveConfig }: Props) {
       {publishTopic ? <Publisher ref={publisher} name="Teleop" topic={publishTopic} datatype={datatype} /> : null}
       <PanelToolbar helpContent={helpContent}>
         {comparison ? (
-          <SSource
-            data-test="teleop-data-source"
-            value={config.dataSource}
-            onChange={(event) => saveMerged({ dataSource: event.target.value === "B" ? "B" : "A" })}>
-            <option value="A">Slot A</option>
-            <option value="B">Slot B</option>
-          </SSource>
+          <SSourceWrap data-test="teleop-data-source-wrap">
+            Data source
+            <SSource
+              data-test="teleop-data-source"
+              value={config.dataSource}
+              onChange={(event) => saveMerged({ dataSource: event.target.value === "B" ? "B" : "A" })}>
+              <option value="A">Slot A</option>
+              <option value="B">Slot B</option>
+            </SSource>
+          </SSourceWrap>
         ) : (
           <span style={{ marginLeft: 8, fontSize: 12 }}>Teleop</span>
         )}
